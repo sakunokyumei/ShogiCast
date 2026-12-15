@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { serve } from './serve.mjs';
+
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
+const server = serve(0);
+try {
+  await once(server, 'listening');
+  await mkdir('test-results', { recursive: true });
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    console.error(e);
+  });
+  await page.goto(url);
+  const card = () => page.locator('#main-card-player').evaluate((el) => el.cardData);
+  const ready = () =>
+    page.waitForFunction(() => document.querySelector('#share-url-input').value.includes('#c='));
+  await ready();
+  await page.screenshot({ path: 'test-results/desktop.png' });
+  assert.equal(await page.locator('.sq').count(), 81);
+  const cursor = page.locator('.sq[tabindex="0"]');
+  await cursor.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await cursor.getAttribute('aria-label'), '4五');
+  await page.keyboard.press('Enter');
+  assert.ok(await cursor.evaluate((c) => c.matches(':focus')));
+  await page.locator('#main-card-player').evaluate((el) => el.setAttribute('muted', ''));
+  await page.locator('.hand-btn:enabled').filter({ hasText: '角' }).click();
+  await page.locator('.sq[aria-label="6四"][data-legal]').click();
+  await page.locator('.outcome-banner[data-kind="actual"]').waitFor();
+  await page.locator('.sq[aria-label="8二"][data-last] [data-promoted]').waitFor();
+  await page.locator('.persona-btn').nth(2).click();
+  assert.equal(await page.inputValue('#persona-select'), 'hot');
+  await page.click('#load-sample-kif-btn');
+  await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('#review-list button').count(), 36);
+  const saving = page.waitForEvent('download');
+  await page.click('#review-save');
+  const text = await readFile(await (await saving).path(), 'utf8');
+  assert.match(text, /全36手[\s\S]*36手目/);
+  await page.screenshot({ path: 'test-results/review.png' });
+  await page.click('#review-compare');
+  assert.match(await page.innerText('#review-caption'), /AIの検討手順/);
+  await page.click('#review-compare');
+  await page.click('#review-compare');
+  assert.match(await page.innerText('#review-caption'), /角道/);
+  await page.selectOption('#review-budget', '1000');
+  await page.click('#review-deep');
+  await page.getByText('深読み完了', { exact: true }).waitFor();
+  const depth = await page.innerText('#review-depth');
+  assert.ok(Number(depth.match(/深さ (\d+)/)?.[1]) >= 3, depth);
+  console.log('Chrome deep search', depth);
+  await page.screenshot({ path: 'test-results/deep-review.png' });
+  await page.click('#review-deep');
+  await page.click('#review-deep-stop');
+  assert.match(await page.innerText('#review-deep-info'), /停止/);
+  assert.ok((await page.innerText('#review-depth')).includes('深さ'));
+  await page.click('#review-deep');
+  await page.click('#review-end');
+  assert.ok(await page.locator('#review-deep-stop').isHidden());
+  await page.click('#review-deep');
+  await page.getByText('深読み完了', { exact: true }).waitFor();
+  await page.click('#review-actual');
+  assert.match(await page.innerText('#review-caption'), /本譜からの読み筋/);
+  await page.click('#review-compare');
+  assert.match(await page.innerText('#review-caption'), /AIの検討手順/);
+  await page.click('#review-end');
+  assert.match(await page.innerText('#review-caption'), /記録はここまで/);
+  await page.click('#review-start');
+  await page.selectOption('#review-speed', '5');
+  await page.click('#review-play');
+  await page.waitForFunction(() => Number(document.querySelector('#review-seek').value) >= 2);
+  await page.click('#review-play');
+  await page.click('#review-key');
+  await page.click('#review-exit');
+  const selected = Number(await page.inputValue('#review-seek'));
+  assert.equal((await card()).ply, selected);
+  await page.click('#review-open');
+  await page.click('#review-close');
+  assert.equal(await page.inputValue('#kif-input'), '');
+  await page.locator('#ply-slider').press('Home');
+  const before = await card();
+  assert.equal(before.actual.length, 3);
+  await page.fill('#card-title-input', '公開テスト');
+  await page.check('#flip-board-check');
+  await ready();
+  const edited = await card();
+  assert.deepEqual(edited.actual, before.actual);
+  assert.deepEqual(edited.alt, before.alt);
+  assert.equal(edited.lastMove, undefined);
+  const link = await page.inputValue('#share-url-input');
+  const embed = await page.inputValue('#embed-code-input');
+  const download = async (id) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click(id)]);
+    const path = await file.path();
+    assert.ok((await stat(path)).size > 1024);
+    return path;
+  };
+  const png = await download('#download-png-btn');
+  await page.locator('.sample-chip').last().click();
+  await page.setInputFiles('#record-file-input', {
+    name: 'card.png',
+    mimeType: 'image/png',
+    buffer: await (await import('node:fs/promises')).readFile(png),
+  });
+  await page.waitForFunction(
+    () => document.querySelector('#card-title-input').value === '公開テスト',
+  );
+  assert.deepEqual(await card(), edited);
+  await page.goto(link);
+  await page.reload();
+  await ready();
+  assert.deepEqual(await card(), edited);
+  const blog = await browser.newPage();
+  await blog.setContent(embed);
+  await blog.locator('.card-title').filter({ hasText: '公開テスト' }).waitFor({ timeout: 5000 });
+  await blog.close();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.click('#toggle-intl-btn');
+  await page.screenshot({ path: 'test-results/mobile.png', fullPage: true });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await download('#export-video-btn');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.context().setOffline(true);
+  await page.reload();
+  await ready();
+  assert.deepEqual(await card(), edited);
+  await page.goto(new URL('../shogi-cast.html', import.meta.url).href);
+  await page.click('#load-sample-kif-btn');
+  await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
+  await page.click('#review-end');
+  await page.screenshot({ path: 'test-results/review-mobile.png', fullPage: true });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('#review-close');
+  await page.locator('.highlight-chip').first().waitFor();
+  assert.equal(await page.locator('#share-url-input').isVisible(), false);
+  await download('#download-png-btn');
+  await page.fill(
+    '#kif-input',
+    '手合割：平手\n手数----指手---------消費時間--\n1 ７六歩(77)\n2 ３四歩(33)\n3 投了',
+  );
+  await page.click('#parse-kif-btn');
+  await page.uncheck('#review-voice');
+  await page.selectOption('#review-speed', '5');
+  await page.click('#review-play');
+  await page.getByText('↺ 最初から', { exact: true }).waitFor();
+  assert.match(await page.innerText('#review-caption'), /先手の投了で、後手の勝ち/);
+  await page.selectOption('#review-budget', '1000');
+  await page.click('#review-deep-all');
+  await page.getByText('深読み完了', { exact: true }).waitFor();
+  assert.match(await page.innerText('#review-depth'), /深さ/);
+  await page.click('#review-prev');
+  assert.match(await page.innerText('#review-depth'), /深さ/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // Exercise speech sequencing independently of installed OS voices.
+  await page.evaluate(() => {
+    window.spoken = [];
+    window.speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'ja-JP', localService: true }];
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+      }
+    };
+    window.speechSynthesis.speak = (utter) => {
+      window.spoken.push(utter.text);
+      setTimeout(() => utter.onend(), 25);
+    };
+  });
+  await page.check('#review-voice');
+  await page.click('#review-start');
+  await page.click('#review-play');
+  await page.getByText('↺ 最初から', { exact: true }).waitFor();
+  const spoken = await page.evaluate(() => window.spoken.join(''));
+  assert.match(spoken, /1手目.*2手目.*投了/);
+  await page.click('#review-close');
+  await page.click('#load-sample-kif-btn');
+  await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
+  await page.click('#review-scene');
+  await page.click('#review-scene');
+  assert.equal(await page.inputValue('#review-seek'), '15');
+  await page.evaluate(() => {
+    window.spoken = [];
+  });
+  await page.click('#review-listen');
+  await page.getByText('この手だけ聴く', { exact: true }).waitFor();
+  assert.equal(await page.inputValue('#review-seek'), '15');
+  assert.ok(await page.evaluate(() => window.spoken.includes('ふふ。')));
+  await page.click('#review-scene');
+  await page.click('#review-scene');
+  assert.equal(await page.inputValue('#review-seek'), '35');
+  await page.selectOption('#review-tone', 'spicy');
+  assert.match(await page.innerText('#review-caption'), /いやあ、この手はないですね/);
+  await page.screenshot({ path: 'test-results/studio-mobile.png', fullPage: true });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('#review-next');
+  assert.match(await page.innerText('#review-caption'), /飛車を取らなかった/);
+  await page.click('#review-prev');
+  await page.selectOption('#review-tone', 'calm');
+  assert.doesNotMatch(await page.innerText('#review-caption'), /この手はない/);
+  await page.selectOption('#review-tone', 'live');
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'test-results/studio.png' });
+  await page.evaluate(() => {
+    window.spoken = [];
+  });
+  await page.click('#review-listen');
+  await page.waitForFunction(() => window.spoken.length === 1);
+  await page.click('#review-listen');
+  await page.waitForTimeout(650);
+  assert.equal(await page.evaluate(() => window.spoken.length), 1);
+  await page.click('#review-close');
+  await page.selectOption('#practice-game', { index: 2 });
+  await page.click('#load-sample-kif-btn');
+  await page.getByText('AI解析 95 / 95', { exact: true }).waitFor({ timeout: 30000 });
+  await page.uncheck('#review-voice');
+  await page.selectOption('#review-speed', '5');
+  await page.click('#review-digest');
+  await page.waitForFunction(() => Number(document.querySelector('#review-seek').value) > 1);
+  await page.click('#review-digest');
+  assert.equal(await page.innerText('#review-play'), '▶ 再生');
+  await page.click('#review-digest');
+  await page.getByText('↺ 最初から', { exact: true }).waitFor({ timeout: 45000 });
+  assert.equal(await page.inputValue('#review-seek'), '95');
+  assert.match(await page.innerText('#review-caption'), /詰み勝ち.*91手目/s);
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS: full game, AI, compare, playback, speech sequencing, card, PNG, URL, embed, mobile, video, offline',
+  );
+} finally {
+  server.close();
+  await browser.close();
+}

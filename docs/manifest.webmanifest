@@ -1,0 +1,9 @@
+{
+  "name": "ShogiCast｜将棋の一局実況＆次の一手カード",
+  "short_name": "ShogiCast",
+  "description": "自分の棋譜から作れるテレビ棋戦風・将棋の一局実況＆対話型次の一手カード",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f141e",
+  "theme_color": "#182232"
+}

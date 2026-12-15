@@ -1,0 +1,101 @@
+{
+  "name": "shogi-cast",
+  "version": "1.0.0",
+  "description": "棋譜の全手解説、将棋実況、見どころ抽出、次の一手カードをローカルで使えるWeb ComponentとCLI",
+  "author": "sakunokyumei",
+  "license": "MIT",
+  "homepage": "https://github.com/sakunokyumei/ShogiCast#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sakunokyumei/ShogiCast.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sakunokyumei/ShogiCast/issues"
+  },
+  "type": "module",
+  "main": "./dist/embed.min.js",
+  "module": "./dist/embed.min.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/embed.min.js"
+    },
+    "./embed": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/embed.min.js"
+    }
+  },
+  "files": [
+    "dist/index.d.ts",
+    "dist/types.d.ts",
+    "dist/codec.d.ts",
+    "dist/sanitizer.d.ts",
+    "dist/pronunciation.d.ts",
+    "dist/commentary.d.ts",
+    "dist/audio.d.ts",
+    "dist/voicevox.d.ts",
+    "dist/cartridge-png.d.ts",
+    "dist/video-exporter.d.ts",
+    "dist/samples.d.ts",
+    "dist/element.d.ts",
+    "dist/analysis.d.ts",
+    "dist/deep-search.d.ts",
+    "dist/broadcast.d.ts",
+    "dist/studio-dialogue.d.ts",
+    "dist/highlights.d.ts",
+    "dist/transcript.d.ts",
+    "dist/tsshogi/**/*.d.ts",
+    "dist/*.txt",
+    "dist/embed.min.js",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "scripts/cli.mjs",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "size": "node scripts/build.mjs --analyze",
+    "lint": "biome check src tests scripts",
+    "format": "biome check --write src tests scripts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "serve": "node scripts/serve.mjs",
+    "studio:natural": "node scripts/natural/server.mjs",
+    "studio:voicevox": "node scripts/voice-studio.mjs",
+    "test:browser": "node scripts/browser-test.mjs",
+    "prepack": "npm run build",
+    "review": "node scripts/cli.mjs",
+    "test:package": "node scripts/package-test.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:package",
+    "release:local": "npm run check && npm run test:browser && python scripts/release.py"
+  },
+  "keywords": [
+    "shogi",
+    "web-component",
+    "tsshogi",
+    "puzzle",
+    "next-move",
+    "serverless",
+    "cartridge-png"
+  ],
+  "dependencies": {
+    "tsshogi": "2.3.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "playwright-core": "^1.66.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.12"
+  },
+  "bin": {
+    "shogi-cast": "scripts/cli.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

@@ -1,0 +1,117 @@
+import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import * as esbuild from 'esbuild';
+
+mkdirSync('dist', { recursive: true });
+mkdirSync('docs', { recursive: true });
+
+// Emit TypeScript declaration files for npm consumers
+execSync('tsc -p tsconfig.build.json', {
+  stdio: 'inherit',
+});
+
+// The bundled tsshogi 2.3.4 declarations use extensionless relative imports.
+// Mirror them with NodeNext-compatible paths without changing node_modules.
+function declarations(sourceDir, targetDir) {
+  mkdirSync(targetDir, { recursive: true });
+  for (const item of readdirSync(sourceDir, { withFileTypes: true })) {
+    const from = sourceDir + '/' + item.name,
+      to = targetDir + '/' + item.name;
+    if (item.isDirectory() && sourceDir !== 'dist') declarations(from, to);
+    if (!item.name.endsWith('.d.ts')) continue;
+    const source = readFileSync(from, 'utf8')
+      .replace(/(['"])(\.{1,2}\/[\w/-]+)\1/g, '$1$2.js$1')
+      .replace(/(['"])tsshogi\1/g, "'./tsshogi/index.js'");
+    writeFileSync(to, source);
+  }
+}
+declarations('dist', 'dist');
+declarations('node_modules/tsshogi/dist/cjs', 'dist/tsshogi');
+
+// 1. Standalone Web Component & Core SDK for npm / jsDelivr CDN (<shogi-cast>)
+const embedBuild = await esbuild.build({
+  entryPoints: ['src/index.ts'],
+  outfile: 'dist/embed.min.js',
+  bundle: true,
+  minify: true,
+  metafile: true,
+  format: 'esm',
+  target: ['es2022'],
+});
+
+// 2. Full Zero-Backend Studio + Viewer bundle for GitHub Pages / Cloudflare Pages
+const worker = await esbuild.build({
+  entryPoints: ['src/review-worker.ts'],
+  bundle: true,
+  minify: true,
+  write: false,
+  format: 'iife',
+  target: ['es2022'],
+});
+const appBuild = await esbuild.build({
+  entryPoints: ['src/app.ts'],
+  define: { __REVIEW_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
+  outfile: 'docs/app.min.js',
+  bundle: true,
+  minify: true,
+  metafile: true,
+  format: 'esm',
+  target: ['es2022'],
+});
+
+copyFileSync('dist/embed.min.js', 'docs/embed.min.js');
+const standalone = readFileSync('docs/index.html', 'utf8')
+  .replace('<link rel="manifest" href="./manifest.webmanifest">', '')
+  .replace(
+    '<script type="module" src="./app.min.js"></script>',
+    () =>
+      '<script type="module">' +
+      readFileSync('docs/app.min.js', 'utf8').replace(/<\/script/gi, '<\\/script') +
+      '</script>',
+  )
+  .replace(
+    /<a href="\.\/LICENSE.txt">.*?<\/a> ・ <a .*?<\/a>/,
+    () =>
+      '<details><summary>MIT License ・ tsshogi</summary><pre style="white-space:pre-wrap">' +
+      ['LICENSE', 'node_modules/tsshogi/LICENSE']
+        .map((path) => readFileSync(path, 'utf8'))
+        .join('\n') +
+      '</pre></details>',
+  );
+writeFileSync('shogi-cast.html', standalone);
+for (const dir of ['docs', 'dist']) {
+  copyFileSync('node_modules/tsshogi/LICENSE', dir + '/tsshogi-LICENSE.txt');
+  copyFileSync('LICENSE', dir + '/LICENSE.txt');
+}
+const hash = createHash('sha256');
+for (const name of ['index.html', 'app.min.js', 'manifest.webmanifest', 'sw.template.js']) {
+  hash.update(readFileSync(name === 'sw.template.js' ? 'scripts/' + name : 'docs/' + name));
+}
+writeFileSync(
+  'docs/sw.js',
+  readFileSync('scripts/sw.template.js', 'utf8').replace(
+    '__BUILD__',
+    hash.digest('hex').slice(0, 12),
+  ),
+);
+
+const BUDGET_BYTES = 80 * 1024;
+for (const [file, result] of [
+  ['dist/embed.min.js', embedBuild],
+  ['docs/app.min.js', appBuild],
+]) {
+  const raw = readFileSync(file);
+  const gz = gzipSync(raw);
+  const rawKb = (raw.byteLength / 1024).toFixed(1);
+  const gzKb = (gz.byteLength / 1024).toFixed(1);
+  const leftKb = ((BUDGET_BYTES - gz.byteLength) / 1024).toFixed(1);
+  console.log(`${file}: ${rawKb} KiB raw / ${gzKb} KiB gzipped (${leftKb} KiB remaining)`);
+  if (process.argv.includes('--analyze')) {
+    console.log(await esbuild.analyzeMetafile(result.metafile));
+  }
+  if (gz.byteLength > BUDGET_BYTES) {
+    throw new Error(`Size budget exceeded for ${file}: ${gzKb} KiB > 80 KiB limit!`);
+  }
+}

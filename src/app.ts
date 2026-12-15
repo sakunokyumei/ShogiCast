@@ -1,0 +1,535 @@
+import { formatMove, Position } from 'tsshogi';
+import { extractTokenFromPng, generateCartridgePng } from './cartridge-png';
+import { buildCardUrl, decodeCard, extractTokenFromUrl, sanitizePlainText } from './codec';
+import { PERSONAS } from './commentary';
+import { registerShogiCastElement, type ShogiCastElement } from './element';
+import { createReview } from './review';
+import { PRACTICE_GAMES, PUBLIC_DOMAIN_SAMPLES } from './samples';
+import { listLegalMoves, parseAndSanitizeGame, suggestAlternativeLine } from './sanitizer';
+import type { Language, NextMoveCard, PersonaId, SanitizedGameTimeline } from './types';
+import { exportTeaserVideoBlob } from './video-exporter';
+import { setupVoices } from './voice-settings';
+
+registerShogiCastElement();
+
+export function initStudioApp(): void {
+  const player = document.getElementById('main-card-player') as ShogiCastElement | null;
+  if (!player) return;
+
+  let currentLang: Language = 'ja';
+  let currentTimeline: SanitizedGameTimeline | null = null;
+  let activeCard: NextMoveCard = PUBLIC_DOMAIN_SAMPLES[0].card;
+
+  const statusToast = document.getElementById('status-toast') as HTMLElement | null;
+  const urlPreview = document.getElementById('share-url-input') as HTMLInputElement | null;
+  const urlLenBadge = document.getElementById('url-len-badge') as HTMLElement | null;
+  const embedPreview = document.getElementById('embed-code-input') as HTMLInputElement | null;
+  const creatorSection = document.getElementById('creator-studio') as HTMLElement | null;
+
+  const kifTextarea = document.getElementById('kif-input') as HTMLTextAreaElement | null;
+  const plySlider = document.getElementById('ply-slider') as HTMLInputElement | null;
+  const plyLabel = document.getElementById('ply-label') as HTMLElement | null;
+  const highlightsRow = document.getElementById('highlights-row') as HTMLElement | null;
+  const actualSelect = document.getElementById('actual-move-select') as HTMLSelectElement | null;
+  const altSelect = document.getElementById('alt-move-select') as HTMLSelectElement | null;
+  const personaSelect = document.getElementById('persona-select') as HTMLSelectElement | null;
+  const titleInput = document.getElementById('card-title-input') as HTMLInputElement | null;
+  const noteInput = document.getElementById('card-note-input') as HTMLInputElement | null;
+  const flipCheckbox = document.getElementById('flip-board-check') as HTMLInputElement | null;
+
+  let revision = 0;
+  let toastTimer = 0;
+  let original = activeCard;
+  const localFile = location.protocol === 'file:';
+  const details = document.querySelector<HTMLDetailsElement>('#edit-details');
+  const review = createReview(player, (index) => {
+    if (index !== undefined) {
+      if (titleInput) titleInput.value = index + 1 + '手目の次の一手';
+      if (noteInput) noteInput.value = '';
+      loadPlyIntoEditor(index);
+      player.scrollIntoView({ block: 'start' });
+    } else creatorSection?.scrollIntoView({ block: 'start' });
+  });
+  document.getElementById('preview-btn')?.addEventListener('click', () => player.scrollIntoView());
+  if (localFile) {
+    for (const field of [urlPreview, embedPreview]) {
+      const row = field?.parentElement?.parentElement;
+      if (row) row.hidden = true;
+    }
+    document.getElementById('web-share-btn')?.setAttribute('hidden', '');
+    document
+      .querySelector('.share-grid')
+      ?.append('単体版では復元用PNGを相手に渡して共有できます。');
+  }
+  const showToast = (msg: string) => {
+    if (!statusToast) return;
+    statusToast.textContent = msg;
+    statusToast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => (statusToast.hidden = true), 5500);
+  };
+
+  const syncShareOutputs = async (card: NextMoveCard) => {
+    const id = ++revision;
+    if (urlPreview) urlPreview.value = '';
+    if (embedPreview) embedPreview.value = '';
+    try {
+      if (player.cardData !== card) player.cardData = card;
+      activeCard = player.cardData;
+      document
+        .querySelectorAll('.sample-chip')
+        .forEach((btn, i) =>
+          btn.setAttribute(
+            'aria-pressed',
+            String(!currentTimeline && original === PUBLIC_DOMAIN_SAMPLES[i].card),
+          ),
+        );
+      if (localFile) return;
+      const base = window.location.origin + window.location.pathname;
+      const { url, token } = await buildCardUrl(base, card, false);
+      if (id !== revision) return;
+      if (urlPreview) urlPreview.value = url;
+      if (urlLenBadge) {
+        urlLenBadge.textContent =
+          currentLang === 'en' ? `Token: ${token.length} chars` : `圧縮データ: ${token.length}文字`;
+      }
+      if (embedPreview) {
+        embedPreview.value = `<script type="module" src="${new URL('./embed.min.js', base).href}"></script><shogi-cast creator-url="${base}" card="${token}"></shogi-cast>`;
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'URL生成エラー');
+    }
+  };
+
+  player.addEventListener('sc-persona', () => {
+    if (personaSelect) personaSelect.value = player.cardData.persona;
+    void syncShareOutputs(player.cardData);
+  });
+  const sampleContainer = document.getElementById('sample-list');
+  if (sampleContainer) {
+    const renderSamples = () => {
+      sampleContainer.replaceChildren();
+      for (const s of PUBLIC_DOMAIN_SAMPLES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sample-chip';
+        btn.textContent = currentLang === 'en' ? s.labelEn : s.labelJa;
+        btn.title = currentLang === 'en' ? s.eraEn : s.eraJa;
+        btn.addEventListener('click', () => {
+          openCard(s.card);
+          player.scrollIntoView({ block: 'start' });
+          if (!localFile) window.history.replaceState(null, '', window.location.pathname);
+        });
+        sampleContainer.appendChild(btn);
+      }
+    };
+    renderSamples();
+
+    // Language & International Piece toggles
+    const langBtn = document.getElementById('toggle-lang-btn');
+    langBtn?.addEventListener('click', () => {
+      currentLang = currentLang === 'ja' ? 'en' : 'ja';
+      player.langMode = currentLang;
+      if (langBtn) langBtn.textContent = currentLang === 'ja' ? '🌐 English' : '🌐 日本語';
+      renderSamples();
+      void syncShareOutputs(player.cardData);
+    });
+  }
+
+  const intlBtn = document.getElementById('toggle-intl-btn');
+  intlBtn?.addEventListener('click', () => {
+    player.intlPieces = !player.intlPieces;
+    intlBtn.setAttribute('aria-pressed', player.intlPieces ? 'true' : 'false');
+  });
+
+  const voices = setupVoices(player.audioEngine, review.pause, showToast);
+  const kokoroBtn = document.getElementById('toggle-kokoro-btn');
+  kokoroBtn?.addEventListener('click', async () => {
+    if (player.audioEngine.tier === 'kokoro-ai') {
+      player.audioEngine.useOsNeuralVoice();
+      kokoroBtn.setAttribute('aria-pressed', 'false');
+      kokoroBtn.textContent = '🎙️ AI高音質 (Kokoro-82M)';
+      showToast('標準のOS内蔵ニューラル音声（通信0MB）に戻しました。');
+    } else {
+      if (
+        !confirm(
+          '実験機能です。外部サイトから音声ライブラリと大容量のモデルをダウンロードします。続けますか？',
+        )
+      )
+        return;
+      kokoroBtn.setAttribute('disabled', '');
+      kokoroBtn.textContent = '⏳ AI音声準備中…';
+      const ok = await player.audioEngine.enableKokoroStudioVoice((msg) => showToast(msg));
+      voices.refresh();
+      kokoroBtn.removeAttribute('disabled');
+      kokoroBtn.setAttribute('aria-pressed', ok ? 'true' : 'false');
+      kokoroBtn.textContent = ok ? '🎙️ AI高音質 ON' : '🎙️ AI高音質 (OS音声使用中)';
+    }
+  });
+
+  // Listen to viral "Create from your game" event from inside <shogi-cast>
+  player.addEventListener('sc-open-creator', (e) => {
+    e.preventDefault();
+    creatorSection?.scrollIntoView({ behavior: 'smooth' });
+    kifTextarea?.focus();
+  });
+
+  // Populate Studio Move Selectors when timeline & ply change
+  const loadPlyIntoEditor = (plyIdx: number, presetAlt?: string[]) => {
+    if (!currentTimeline) return;
+    const entry = currentTimeline.positions[plyIdx];
+    if (!entry) return;
+    const pos = Position.newBySFEN(entry.sfen);
+    if (!pos) return;
+
+    if (plySlider) plySlider.value = String(plyIdx);
+    if (plyLabel) {
+      plyLabel.textContent = `${plyIdx + 1}手目の局面（全${currentTimeline.totalPlies}手）`;
+    }
+
+    const legal = listLegalMoves(pos);
+    if (!legal.length) throw new Error('合法手のない局面は出題できません。');
+
+    const defaultActual = entry.nextActualMovesUsi[0] ?? legal[0].usi;
+    const autoAltLine =
+      presetAlt && presetAlt.length > 0 ? presetAlt : suggestAlternativeLine(pos, defaultActual);
+    openCard(
+      {
+        v: 1,
+        sfen: entry.sfen,
+        ply: plyIdx + 1,
+        lastMove: entry.lastMoveUsi,
+        actual: entry.nextActualMovesUsi.length ? entry.nextActualMovesUsi : [defaultActual],
+        alt: autoAltLine,
+        persona: personaSelect?.value as PersonaId,
+        title: titleInput?.value,
+        note: noteInput?.value,
+        flip: flipCheckbox?.checked,
+      },
+      true,
+    );
+  };
+
+  function openCard(card: NextMoveCard, fromGame = false) {
+    if (!fromGame) {
+      review.reset();
+      if (details) details.open = false;
+      currentTimeline = null;
+      document.getElementById('studio-step-2')!.hidden = true;
+      highlightsRow?.replaceChildren();
+    }
+    original = card;
+    if (titleInput) titleInput.value = card.title ?? '';
+    if (noteInput) noteInput.value = card.note ?? '';
+    if (flipCheckbox) flipCheckbox.checked = !!card.flip;
+    if (personaSelect) personaSelect.value = card.persona;
+    const pos = Position.newBySFEN(card.sfen)!;
+    const legal = listLegalMoves(pos);
+
+    const populateSelect = (
+      sel: HTMLSelectElement | null,
+      selectedUsi: string,
+      allowEmpty: boolean,
+    ) => {
+      if (!sel) return;
+      sel.replaceChildren();
+      if (allowEmpty) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '（別案なし）';
+        sel.appendChild(opt);
+      }
+      for (const m of legal) {
+        const opt = document.createElement('option');
+        opt.value = m.usi;
+        opt.textContent = `${formatMove(pos, m)} [${m.usi}]`;
+        if (m.usi === selectedUsi) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    };
+
+    populateSelect(actualSelect, card.actual[0], false);
+    populateSelect(altSelect, card.alt?.[0] ?? '', true);
+    void syncShareOutputs(card);
+  }
+
+  const rebuildEditorCard = () => {
+    const chosenActual = actualSelect?.value || original.actual[0];
+    if (altSelect?.value === chosenActual) altSelect.value = '';
+    const chosenAlt = altSelect?.value;
+    const line = (usi: string) =>
+      [original.actual, original.alt].find((seq) => seq?.[0] === usi) ?? [usi];
+    const actual = line(chosenActual);
+    const alt = chosenAlt ? line(chosenAlt) : undefined;
+
+    const persona = (personaSelect?.value as PersonaId) || activeCard.persona || 'tv';
+    const title = sanitizePlainText(titleInput?.value, 40) || undefined;
+    const note = sanitizePlainText(noteInput?.value, 140) || undefined;
+    const flip = Boolean(flipCheckbox?.checked);
+
+    const nextCard: NextMoveCard = {
+      v: 1,
+      sfen: original.sfen,
+      ply: original.ply,
+      lastMove: original.lastMove,
+      actual,
+      ...(alt ? { alt } : {}),
+      persona,
+      ...(title ? { title } : {}),
+      ...(note ? { note } : {}),
+      ...(flip ? { flip: true } : {}),
+    };
+    void syncShareOutputs(nextCard);
+  };
+
+  const handleParseGameInput = (input: string | ArrayBuffer) => {
+    try {
+      const timeline = parseAndSanitizeGame(input);
+      if (!timeline.totalPlies && !listLegalMoves(Position.newBySFEN(timeline.initialSfen)!).length)
+        throw new Error('合法手のない局面は出題できません。');
+      currentTimeline = timeline;
+      if (kifTextarea) kifTextarea.value = '';
+      if (noteInput) noteInput.value = '';
+      if (titleInput) titleInput.value = '';
+      if (!localFile) history.replaceState(null, '', location.pathname);
+      if (details) details.open = true;
+
+      const editorControls = document.getElementById('studio-step-2');
+      if (editorControls) editorControls.hidden = false;
+
+      if (plySlider) {
+        plySlider.max = String(Math.max(0, timeline.totalPlies - 1));
+      }
+
+      if (highlightsRow) {
+        highlightsRow.replaceChildren();
+        timeline.highlights.forEach((hl, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'highlight-chip';
+          btn.textContent = `★候補${i + 1}: ${hl.ply}手目（${hl.reasonJa}）`;
+          btn.addEventListener('click', () => {
+            if (titleInput) {
+              titleInput.value = hl.reasonJa;
+            }
+            loadPlyIntoEditor(hl.ply - 1, hl.alt);
+          });
+          highlightsRow.appendChild(btn);
+        });
+      }
+
+      const firstHl = timeline.highlights[0];
+      if (firstHl) {
+        if (titleInput) titleInput.value = firstHl.reasonJa;
+        loadPlyIntoEditor(firstHl.ply - 1, firstHl.alt);
+      } else {
+        loadPlyIntoEditor(Math.max(0, timeline.totalPlies - 1));
+      }
+
+      review.load(timeline);
+      if (!timeline.totalPlies) showToast('単独の局面を読み込みました。本譜の手を選んでください。');
+      else if (statusToast) statusToast.hidden = true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '棋譜の解析に失敗しました。');
+    }
+  };
+
+  document.getElementById('parse-kif-btn')?.addEventListener('click', () => {
+    if (kifTextarea?.value.trim()) {
+      handleParseGameInput(kifTextarea.value);
+    } else {
+      showToast('棋譜テキスト（KIF / KI2 / CSA / SFEN）を貼り付けてください。');
+    }
+  });
+
+  const sample = document.getElementById('practice-game') as HTMLSelectElement;
+  for (const game of PRACTICE_GAMES) sample.add(new Option(game.title));
+  document.getElementById('load-sample-kif-btn')?.addEventListener('click', () => {
+    if (kifTextarea) {
+      kifTextarea.value = PRACTICE_GAMES[sample.selectedIndex].record.trim();
+      handleParseGameInput(kifTextarea.value);
+    }
+  });
+
+  // File input: supports BOTH .kif/.ki2/.csa/.jkf AND Cartridge .png restoration!
+  const fileInput = document.getElementById('record-file-input') as HTMLInputElement | null;
+  const handleFile = async (file: File) => {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const pngToken = extractTokenFromPng(bytes);
+    if (pngToken) {
+      const restored = await decodeCard(pngToken);
+      if (!localFile) history.replaceState(null, '', location.pathname);
+      openCard(restored);
+      showToast('カートリッジPNG画像から対話型カードと解説を完全復元しました！');
+      player.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (file.name.toLowerCase().endsWith('.png') || file.type === 'image/png')
+      throw new Error('カード情報を復元できません。再圧縮前のPNGを選んでください。');
+    handleParseGameInput(buf);
+  };
+
+  const importFile = async (file: File) => {
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error('8 MB 以下のファイルを選んでください。');
+      await handleFile(file);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ファイルを開けませんでした。');
+    } finally {
+      if (fileInput) fileInput.value = '';
+    }
+  };
+
+  fileInput?.addEventListener('change', () => {
+    const f = fileInput.files?.[0];
+    if (f) void importFile(f);
+  });
+
+  // Global Drag & Drop for Cartridge PNG or KIF file anywhere on the page!
+  window.addEventListener('dragover', (e) => {
+    e.preventDefault();
+  });
+  window.addEventListener('drop', (e) => {
+    const f = e.dataTransfer?.files?.[0];
+    if (f) {
+      e.preventDefault();
+      void importFile(f);
+    }
+  });
+
+  plySlider?.addEventListener('input', () => {
+    loadPlyIntoEditor(Number(plySlider.value));
+  });
+
+  for (const el of [actualSelect, altSelect, personaSelect, titleInput, noteInput, flipCheckbox]) {
+    el?.addEventListener('change', () => rebuildEditorCard());
+  }
+  noteInput?.addEventListener('input', () => rebuildEditorCard());
+  titleInput?.addEventListener('input', () => rebuildEditorCard());
+
+  // Populate Persona dropdown
+  if (personaSelect) {
+    for (const pId of ['tv', 'study', 'hot', 'class'] as PersonaId[]) {
+      const opt = document.createElement('option');
+      opt.value = pId;
+      opt.textContent = PERSONAS[pId].nameJa;
+      personaSelect.appendChild(opt);
+    }
+  }
+
+  for (const [button, field] of [
+    ['copy-url-btn', urlPreview],
+    ['copy-embed-btn', embedPreview],
+  ] as const) {
+    document.getElementById(button)?.addEventListener('click', async () => {
+      if (!field?.value) return;
+      try {
+        await navigator.clipboard.writeText(field.value);
+        showToast('コピーしました。');
+      } catch {
+        field.select();
+        showToast('自動コピーできませんでした。選択中の文字列をコピーしてください。');
+      }
+    });
+  }
+
+  document.getElementById('download-png-btn')?.addEventListener('click', async () => {
+    try {
+      const { blob } = await generateCartridgePng(activeCard, currentLang);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `shogi-cast-${activeCard.ply ?? 'card'}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      showToast('局面データ埋め込み済みの「カートリッジPNG」を保存しました！');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'PNG生成エラー');
+    }
+  });
+
+  document.getElementById('web-share-btn')?.addEventListener('click', async () => {
+    try {
+      const { blob } = await generateCartridgePng(activeCard, currentLang);
+      const url = urlPreview?.value || window.location.href;
+      const file = new File([blob], 'shogi-cast.png', { type: 'image/png' });
+      const text = activeCard.title
+        ? `${activeCard.title}｜この局面、あなたならどう指す？ #将棋 #次の一手`
+        : 'この局面、あなたならどう指す？（リンク先で駒を動かして大盤解説を再生） #将棋 #次の一手';
+
+      const nav = navigator as Navigator & { canShare?: (data?: ShareData) => boolean };
+      if (typeof nav.share === 'function') {
+        if (nav.canShare?.({ files: [file] })) {
+          await nav.share({ title: 'ShogiCast', text, url, files: [file] });
+        } else {
+          await nav.share({ title: 'ShogiCast', text, url });
+        }
+        showToast('共有シートを開きました。');
+      } else {
+        await navigator.clipboard.writeText(`${text}\n${url}`);
+        showToast('投稿テキストとURLをクリップボードにコピーしました！');
+      }
+    } catch {
+      showToast('共有を中止しました。URLコピーも利用できます。');
+    }
+  });
+
+  document.getElementById('export-video-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('export-video-btn') as HTMLButtonElement | null;
+    if (btn) btn.disabled = true;
+    try {
+      showToast('駒音付きの4秒ティザー動画をブラウザ内で録画生成中…（約4秒お待ちください）');
+      const { blob, ext } = await exportTeaserVideoBlob(
+        activeCard,
+        player.audioEngine,
+        currentLang,
+      );
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `shogi-teaser-${activeCard.ply ?? 'clip'}.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      showToast(`短尺ティザー動画 (.${ext}) を保存しました！SNS投稿にご利用いただけます。`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '動画生成エラー');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Initial URL hydration (`#c=...` or `?c=...` or `#create=1`)
+  const hydrateFromLocation = async () => {
+    if (window.location.hash.includes('create=1')) {
+      creatorSection?.scrollIntoView({ behavior: 'smooth' });
+    }
+    const token = extractTokenFromUrl(window.location);
+    if (token) {
+      try {
+        const card = await decodeCard(token);
+        openCard(card);
+        return;
+      } catch {
+        showToast('URLを読み込めなかったため、練習問題を表示しています。');
+      }
+    }
+    openCard(PUBLIC_DOMAIN_SAMPLES[0].card);
+  };
+
+  window.addEventListener('hashchange', hydrateFromLocation);
+
+  void hydrateFromLocation();
+  if (
+    location.hostname === '127.0.0.1' &&
+    new URLSearchParams(location.search).get('voicevox') === '1'
+  ) {
+    void voices.connect();
+  }
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initStudioApp);
+  } else {
+    initStudioApp();
+  }
+}

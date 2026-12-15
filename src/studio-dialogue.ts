@@ -1,0 +1,433 @@
+import { PieceType as P, Position, Square } from 'tsshogi';
+import type { Evaluation } from './analysis';
+import { commentary, type Frame } from './broadcast';
+import { PERSONAS } from './commentary';
+import { toSpokenShogiJapanese } from './pronunciation';
+import type { DialogueLine, PersonaId } from './types';
+
+export type Tone = 'calm' | 'live' | 'spicy';
+type Voice = DialogueLine['delivery'];
+type Score = Evaluation | undefined;
+
+function mating(a: Score) {
+  return !!(
+    a?.mate ||
+    a?.missedMate ||
+    a?.allowsMate ||
+    a?.forcedThree ||
+    a?.actualMateDistance ||
+    a?.bestMateDistance
+  );
+}
+
+// Only give a strong opinion when we can also explain a concrete consequence.
+function exposed(frame: Frame, a: Score) {
+  if (
+    !a?.replyUsi ||
+    a.loss < 600 ||
+    a.best === frame.usi ||
+    frame.check ||
+    frame.defense ||
+    frame.end ||
+    mating(a)
+  )
+    return;
+  const pos = Position.newBySFEN(frame.sfenAfter)!;
+  const m = pos.createMoveByUSI(a.replyUsi);
+  if (!m || !(m.from instanceof Square) || !pos.doMove(m)) return;
+  const piece =
+    m.capturedPieceType === P.ROOK ? '飛車' : m.capturedPieceType === P.BISHOP ? '角' : undefined;
+  if (!piece || pos.board.hasPower(m.to, pos.color)) return;
+  return { piece, reply: a.reply, square: m.to.usi };
+}
+
+function sharpAt(frames: Frame[], scores: Score[], i: number, tone: Tone) {
+  if (i < 0 || tone === 'calm') return;
+  const a = scores[i];
+  if (!a || a.loss < (tone === 'spicy' ? 600 : 900)) return;
+  const risk = exposed(frames[i], a);
+  if (!risk) return;
+  for (let j = Math.max(0, i - 10); j < i; j++) if (exposed(frames[j], scores[j])) return;
+  return risk;
+}
+
+export function studioDialogue(
+  frames: Frame[],
+  scores: Score[],
+  n: number,
+  persona: PersonaId,
+  tone: Tone,
+): DialogueLine[] {
+  const i = n - 1,
+    frame = frames[i],
+    a = scores[i],
+    meta = PERSONAS[persona];
+  if (!frame) return [];
+  const intro = n + '手目、' + frame.move + '。';
+  const say = (host: boolean, text: string, delivery?: Voice, pauseMs = 130): DialogueLine => ({
+    role: host ? 'listener' : 'commentator',
+    speakerLabel: host ? meta.listenerJa : meta.commentatorJa,
+    text,
+    delivery,
+    pauseMs,
+    speechText: toSpokenShogiJapanese(text),
+  });
+  const host = (s: string, v?: Voice, ms?: number) => say(true, s, v, ms);
+  const pro = (s: string, v?: Voice, ms?: number) => say(false, s, v, ms);
+  const base = commentary(frame, n, persona, a);
+  if (tone === 'calm') return base;
+  const last = frames[i - 1];
+  const recent = frames.slice(Math.max(0, i - 6), i);
+  const answer = last?.threat && last.threat === frame.usi.slice(0, 2);
+  if (frame.mate) {
+    const lines = [
+      host(
+        intro +
+          (scores[i - 1]?.allowsMate
+            ? 'ここでしたか！'
+            : last?.defense
+              ? '追いかけて、ここまでです！'
+              : 'ここで決まりました！'),
+        'surprise',
+      ),
+      pro('逃げる手も、王手を外す手もありません。' + frame.end, 'quiet', 340),
+    ];
+    if (frame.story && frame.usi[1] === '*')
+      lines.push(
+        host('今打った駒、いつ手に入れたんでしたっけ？'),
+        pro(frame.story[1] + 'あの一手が、最後に生きましたね。', 'quiet', 240),
+      );
+    else if (last?.defense && last.priorMove)
+      lines.push(
+        host('最後の寄せ、もう一度見たいですね。'),
+        pro(
+          n -
+            2 +
+            '手目の' +
+            last.priorMove +
+            'からです。' +
+            last.move +
+            'に、今の' +
+            frame.move +
+            '。',
+          'quiet',
+        ),
+      );
+    return lines;
+  }
+  if (a?.allowsMate && a.reply && !frame.end && !frame.check) {
+    return [
+      host(
+        intro +
+          (frame.defense
+            ? '王手をしのぎましたが、まだ続きますか？'
+            : 'ここで、ちょっと盤面を止めたいですね。'),
+      ),
+      pro('一手で詰ませる手があります。皆さんなら、どこから王手をかけますか？', 'quiet', 240),
+    ];
+  }
+  if (mating(a) && !frame.check && !frame.defense) {
+    return base;
+  }
+  if (frame.check || frame.defense) {
+    if (
+      frame.check &&
+      frame.responses === 1 &&
+      !frame.end &&
+      (a?.actualMateDistance === 3 || (a?.forcedThree && !a.loss))
+    )
+      return [
+        host(intro + '王手です。どうやってしのぎますか？', 'surprise'),
+        pro('実は、王手をしのぐ手は一つだけです。その先に、もう一手あります。', 'quiet', 230),
+      ];
+    const detail = base.at(-1)!.text;
+    const again = frames[i - 2]?.check;
+    if (frame.check) {
+      const lead = frame.defense
+        ? '王手をしのいで、今度はこちらが王手です！'
+        : frame.responses === 1
+          ? '受けが一つしかありません！'
+          : again
+            ? 'さらに追います！'
+            : 'ここで王手です！';
+      const body = detail
+        .replace('王手です。', '')
+        .replace('どの応手にも次の一手で詰ませられます。', '次の一手で詰ませられます。')
+        .replace(frame.defense ? '' : '応じる手は一つしかありません。', '');
+      return [host(intro + lead, 'surprise'), ...(body ? [pro(body)] : [])];
+    }
+    const only = last?.responses === 1;
+    return [pro(intro + (only ? 'この一手です。' : '') + detail, 'quiet')];
+  }
+
+  const lesson = persona === 'class',
+    hot = persona === 'hot';
+  const prior = sharpAt(frames, scores, i - 1, tone);
+  if (prior && !lesson) {
+    const taken = frame.usi.slice(2, 4) === prior.square;
+    if (taken)
+      return [
+        host(intro + 'やっぱり、' + prior.piece + 'を取りましたね。'),
+        pro(
+          'ええ。これで持駒に' +
+            prior.piece +
+            'が加わりました。今度はどこに打つか、ですね。' +
+            frame.end,
+        ),
+      ];
+    const overlooked = frame.capture
+      ? '実戦は' + frame.capture + 'を取りました。'
+      : '実戦は別の順ですね。';
+    return [
+      host(intro + 'あれっ、' + prior.piece + 'を取らなかった！', 'surprise', 220),
+      pro('あっ、そっちですか。私の読み、たった一手で外れましたね。', 'dry', 320),
+      host(overlooked + ' 先生、ここからは？'),
+      pro((a?.reply ? '今度は' + a.reply + 'が気になります。' : frame.explanation) + frame.end),
+    ];
+  }
+
+  const risk = sharpAt(frames, scores, i, tone);
+  if (risk && a && !lesson) {
+    const strong = tone === 'spicy' || hot || a.loss >= 1000;
+    return [
+      host(
+        intro +
+          (frame.promoted ? frame.promoted + 'を作りましたが……' : 'おっと、') +
+          risk.piece +
+          'は大丈夫ですか？',
+        'surprise',
+      ),
+      pro(
+        strong ? 'いやあ、この手はないですね。' : 'うーん、私ならちょっと指しにくいですね。',
+        'dry',
+        420,
+      ),
+      host(
+        tone === 'spicy'
+          ? '先生、今のはずいぶんバッサリですね！'
+          : strong
+            ? 'そこまで言い切りますか。'
+            : '何が気になりますか？',
+        'surprise',
+        300,
+      ),
+      pro(
+        a.reply +
+          'で' +
+          risk.piece +
+          'を取られて、すぐには取り返せません。私なら' +
+          a.bestText +
+          'を先に読みますね。',
+        'quiet',
+        190,
+      ),
+    ];
+  }
+  if (frame.end) {
+    const turn = frames
+      .slice(0, i)
+      .findIndex((f) => f.feature === 'sidePawn' || f.feature === 'fork');
+    if (turn >= 0 && i - turn >= 5)
+      return [
+        ...base,
+        host('一局を振り返るなら、どこでしょう？'),
+        pro(
+          turn +
+            1 +
+            '手目の' +
+            frames[turn].move +
+            'ですね。' +
+            (frames[turn].feature === 'sidePawn'
+              ? '横歩を取ったあと、飛車がどこへ動いたか。そこをもう一度追ってみてください。'
+              : '両取りにどう応じたか、盤面を戻して見てみましょう。'),
+          'quiet',
+          280,
+        ),
+      ];
+    return base;
+  }
+  if (frame.story && (!a || a.loss < 300)) {
+    const [question, comment] = frame.story;
+    return [host(intro + question), pro(comment + (frame.usi[1] === '*' ? frame.explanation : ''))];
+  }
+  if (frame.feature && (!a || a.loss < 300)) {
+    const laugh = lesson ? 'ふふっ。' : hot ? 'あははっ！' : 'ははっ。';
+    switch (frame.feature) {
+      case 'sidePawn':
+        return [
+          host(intro + 'あっ、その横の歩、取っちゃうんですか？', 'surprise'),
+          pro('ふふっ。目の前に一枚あると、手が伸びますよね。', 'laugh', 240),
+          host('でも、飛車は無事に帰れます？', 'surprise', 220),
+          pro(
+            'そこなんです。横歩取りは、歩を一枚得したあとに飛車をどこへ引くかが面白いんですよ。' +
+              (frame.target ? '今は' + frame.target + 'にも当たっています。' : ''),
+          ),
+        ];
+      case 'mirror':
+        return [
+          host(intro + 'また同じ形！　どちらが先に変えますかね。', 'surprise'),
+          pro(laugh + ' 盤をひっくり返しても、そっくりですね。', 'laugh', 200),
+          pro(frame.explanation),
+        ];
+      case 'chase':
+        return [
+          host(intro + '歩一枚で飛車を追うんですか？'),
+          pro(laugh + ' 飛車のほうがずっと高いのに、逃げる役は飛車なんですよ。', 'laugh', 230),
+          pro(frame.explanation + (a?.reply ? '例えば' + a.reply + 'を考えてみましょう。' : '')),
+        ];
+      case 'return':
+        return [
+          host(intro + '飛車、さっきの場所に戻りましたね。'),
+          pro(laugh + ' ちょっとお出かけでしたね。', 'laugh', 220),
+          pro(frame.explanation),
+        ];
+      case 'fork':
+        if (a?.replyUsi?.slice(2, 4) === frame.usi.slice(2, 4))
+          return [
+            host(intro + '両取りですよね。どっちを逃がせばいいんでしょう？'),
+            pro('ははっ。どちらも逃げなくていいかもしれません。', 'laugh', 240),
+            host('えっ、両方そのままですか？', 'surprise'),
+            pro(a.reply + 'と、両取りをかけた駒のほうを取れるんです。'),
+          ];
+        return [
+          host(intro + 'これ、どっちを助けましょう？', 'surprise'),
+          pro(frame.explanation),
+          host('両方助けたいんですが……。'),
+          pro(
+            laugh +
+              ' そうですよね。' +
+              (a?.reply
+                ? 'まずは' + a.reply + 'を読んでみましょう。'
+                : '王手で切り返す手も探してみましょう。'),
+            'laugh',
+          ),
+        ];
+    }
+  }
+
+  if (!a || a.loss < 300) {
+    if (
+      frames[i - 2]?.feature === 'sidePawn' &&
+      frame.usi.slice(0, 2) === frames[i - 2].usi.slice(2, 4)
+    )
+      return [
+        host(intro + 'さっきの飛車、ここに引きましたね。'),
+        pro('横歩を取った飛車を、今度はここから使います。' + frame.explanation),
+      ];
+    if (
+      answer &&
+      last.target &&
+      !frame.capture &&
+      !frame.promoted &&
+      !recent.slice(0, -1).some((f, k) => f.threat && f.threat === recent[k + 1].usi.slice(0, 2))
+    )
+      return [
+        host(intro + last.target + 'が動きましたね。'),
+        pro(
+          frame.target
+            ? '逃げながら、今度は' + frame.target + 'を狙っています。'
+            : frame.explanation,
+        ),
+      ];
+    if (
+      last?.capture &&
+      frame.capture &&
+      frame.usi.slice(2, 4) === last.usi.slice(2, 4) &&
+      !frame.promoted &&
+      !frame.target
+    )
+      return [
+        pro(
+          intro +
+            (frames[i - 2]?.capture && frames[i - 2].usi.slice(2, 4) === frame.usi.slice(2, 4)
+              ? '同じ場所で、まだ取り合います。'
+              : '') +
+            frame.explanation,
+        ),
+      ];
+    if (last?.explanation === frame.explanation && !frame.capture && !frame.promoted)
+      return [pro(intro + 'こちらも同じ形を選びました。')];
+  }
+  // Compare the actual response to the engine line, even when playback starts here.
+  const prev = scores[i - 1];
+  if (prev && prev.loss >= 300 && prev.replyUsi === frame.usi && !mating(prev)) {
+    if (frame.capture)
+      return [
+        host(intro + '狙っていたのは、この' + frame.capture + 'ですか。'),
+        pro(
+          frame.target
+            ? 'ええ。しかも、もう' + frame.target + 'に当たっています。'
+            : frame.explanation,
+        ),
+      ];
+    return [
+      host(intro + '解析が読んでいた応手ですね。', 'surprise'),
+      pro('ええ。' + frame.explanation + (a?.reply ? '次は' + a.reply + 'が一つの候補です。' : '')),
+    ];
+  }
+  if (a && a.loss >= 300 && a.reply && a.best !== frame.usi) {
+    if (prev && prev.loss >= 300 && !mating(prev)) {
+      if (prev.replyUsi === a.best)
+        return [
+          host(intro + prev.reply + 'という手もありましたね。'),
+          pro(frame.explanation + 'ただ、ここで' + a.reply + 'とされる順は気になります。', 'quiet'),
+        ];
+      if (scores[i - 2]?.replyUsi === a.replyUsi && a.replyUsi)
+        return [
+          host(intro + 'まだ' + a.reply + 'の筋がありますね。'),
+          pro(
+            'そうなんです。' +
+              frame.explanation +
+              'その前に' +
+              a.bestText +
+              'も考えたかったですね。',
+          ),
+        ];
+      return [
+        host(intro + frame.explanation),
+        pro('ここで' + a.reply + 'と来たらどうするか。少し先まで読んでみたいところです。'),
+      ];
+    }
+    const alternative = a.bestText + (a.bestReply ? '、それに' + a.bestReply : '');
+    if (scores.slice(Math.max(0, i - 7), i).some((s) => s && s.loss >= 300))
+      return [
+        pro(intro + frame.explanation),
+        host('ここで' + a.reply + 'と来たら？'),
+        pro('それが気になります。' + a.bestText + 'も比べたいですね。', 'quiet'),
+      ];
+    const q = lesson
+      ? '別の手と比べてみてもいいですか？'
+      : persona === 'study'
+        ? '控室ではどんな順を読んでいますか？'
+        : hot
+          ? 'ここで踏み込みました！　どうですか？'
+          : '先生ならどう指しました？';
+    return [
+      host(intro + q),
+      pro(
+        (lesson ? '一緒に考えましょう。' : '私が気になるのは、') +
+          '本譜に' +
+          a.reply +
+          'と来る順です。',
+        'quiet',
+        210,
+      ),
+      host('では、代わりに何を？'),
+      pro(alternative + '。この順と比べたいですね。' + frame.explanation),
+    ];
+  }
+  if (
+    a &&
+    frame.important &&
+    a.best === frame.usi &&
+    a.reply &&
+    !recent.some((f, k) => f.important && scores[i - recent.length + k]?.best === f.usi)
+  ) {
+    return [
+      host(intro + (hot ? 'ぴたり、第一候補です！' : 'この手、解析の第一候補ですね。'), 'surprise'),
+      pro(frame.explanation + 'ここからは' + a.reply + 'と応じる順に注目です。'),
+    ];
+  }
+  if (frame.capture || frame.promoted) return [pro(intro + frame.explanation)];
+  return base;
+}

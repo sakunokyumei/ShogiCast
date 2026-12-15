@@ -1,0 +1,492 @@
+import type { DialogueLine, Language } from './types';
+import { type Pair, synthesize } from './voicevox';
+
+export type VoiceEngineTier = 'os-neural' | 'kokoro-ai' | 'voicevox' | 'natural';
+
+/**
+ * 3-Tier Audio Engine:
+ * - Tier 3: 0KB Web Audio procedural Hon-kaya wooden piece snap ("パチン!") & Byoyomi beep
+ * - Tier 1: 0MB instant OS Neural TTS dialogue (Male Commentator × Female Listener)
+ * - Tier 2: Optional Apache-2.0 Kokoro-82M Studio AI Voice (on-demand lazy load via CDN)
+ */
+export class ShogiBroadcastAudio {
+  #ctx: AudioContext | null = null;
+  #muted = false;
+  #tier: VoiceEngineTier = 'os-neural';
+  #speakingId = 0;
+  #pair: Pair = { commentator: 11, listener: 14 };
+  #request?: AbortController;
+  #next?: { key: string; request: AbortController; data: Promise<ArrayBuffer | null> };
+  clearNext() {
+    this.#next?.request.abort();
+    this.#next = undefined;
+  }
+  get localStudio() {
+    return this.#tier === 'voicevox' || this.#tier === 'natural';
+  }
+
+  useNatural() {
+    this.clearNext();
+    this.stopSpeech();
+    this.#tier = 'natural';
+  }
+
+  async #render(line: DialogueLine, id: number, signal: AbortSignal) {
+    if (this.#tier !== 'natural') return synthesize(line, id, signal);
+    const response = await fetch('/natural.wav', {
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      mode: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: line.speechText || line.text,
+        delivery: line.delivery,
+        voice: line.role === 'listener' ? 'F1' : 'M2',
+      }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+    });
+    if (!response.ok) throw Error('Supertonic ' + response.status);
+    return response.arrayBuffer();
+  }
+
+  prepareNext(line: DialogueLine) {
+    this.clearNext();
+    if (!this.localStudio || this.#muted) return;
+    const request = new AbortController();
+    const id = line.role === 'listener' ? this.#pair.listener : this.#pair.commentator;
+    this.#next = {
+      key: JSON.stringify([id, line]),
+      request,
+      data: this.#render(line, id, request.signal).catch(() => null),
+    };
+  }
+  onVoiceFallback?: () => void;
+
+  useVoicevox(pair: Pair) {
+    this.clearNext();
+    this.stopSpeech();
+    this.#pair = { ...pair };
+    this.#tier = 'voicevox';
+  }
+  #cancelPause?: () => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  #kokoroInstance: any = null;
+  #kokoroLoading = false;
+  #activeAudioSource: AudioBufferSourceNode | null = null;
+  #recordDest: MediaStreamAudioDestinationNode | null = null;
+
+  get muted(): boolean {
+    return this.#muted;
+  }
+
+  set muted(value: boolean) {
+    this.#muted = value;
+    if (value) this.stopSpeech();
+  }
+
+  get tier(): VoiceEngineTier {
+    return this.#tier;
+  }
+
+  #ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!this.#ctx) {
+      this.#ctx = new AudioCtx();
+    }
+    if (this.#ctx.state === 'suspended') {
+      void this.#ctx.resume();
+    }
+    return this.#ctx;
+  }
+
+  /**
+   * Attaches a MediaStream destination for short video export (captures piece snap & AI voice!).
+   */
+  createRecordingStream(): MediaStream | null {
+    const ctx = this.#ensureContext();
+    if (!ctx) return null;
+    this.#recordDest = ctx.createMediaStreamDestination();
+    return this.#recordDest.stream;
+  }
+
+  clearRecordingStream(): void {
+    this.#recordDest = null;
+  }
+
+  /**
+   * Tier 3: Synthesizes a crisp wooden Hon-kaya piece snap ("パチン!") in 0 bytes of asset size.
+   */
+  playKomaSnap(strong = false): void {
+    if (this.#muted) return;
+    const ctx = this.#ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(strong ? 0.55 : 0.4, now);
+    master.connect(ctx.destination);
+    if (this.#recordDest) master.connect(this.#recordDest);
+
+    // 1. Crisp high-frequency wooden impact noise burst (32ms)
+    const bufferSize = Math.floor(ctx.sampleRate * 0.035);
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = (1 - i / bufferSize) ** 3.2;
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(strong ? 2250 : 1950, now);
+    bandpass.Q.setValueAtTime(2.6, now);
+
+    noise.connect(bandpass);
+    bandpass.connect(master);
+    noise.start(now);
+
+    // 2. Kaya board resonant body thud (260Hz -> 88Hz transient)
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(strong ? 310 : 265, now);
+    osc.frequency.exponentialRampToValueAtTime(85, now + 0.032);
+
+    oscGain.gain.setValueAtTime(0.65, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+
+    osc.connect(oscGain);
+    oscGain.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  /**
+   * Tier 3: Synthesizes TV rapid-shogi Byoyomi countdown beep ("ピッ").
+   */
+  playByoyomiBeep(high = false): void {
+    if (this.#muted) return;
+    const ctx = this.#ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(high ? 1760 : 880, now);
+
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    if (this.#recordDest) gain.connect(this.#recordDest);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  stopSpeech(): void {
+    this.#speakingId++;
+    this.#request?.abort();
+    this.#request = undefined;
+    this.#cancelPause?.();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (this.#activeAudioSource) {
+      try {
+        this.#activeAudioSource.stop();
+      } catch {
+        // ignore already stopped
+      }
+      this.#activeAudioSource = null;
+    }
+  }
+
+  #pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.#cancelPause = undefined;
+        resolve();
+      };
+      const timer = window.setTimeout(finish, ms);
+      this.#cancelPause = finish;
+    });
+  }
+
+  /**
+   * Tier 2: Lazily initializes Apache-2.0 Kokoro-82M ONNX in browser (only when explicitly requested).
+   * Automatically protects low-RAM mobile devices by falling back gracefully if unavailable.
+   */
+  async enableKokoroStudioVoice(onProgress?: (msg: string) => void): Promise<boolean> {
+    if (this.#kokoroInstance) {
+      this.#tier = 'kokoro-ai';
+      return true;
+    }
+    if (this.#kokoroLoading) return false;
+
+    const nav =
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { deviceMemory?: number; gpu?: unknown })
+        : null;
+    if (nav?.deviceMemory && nav.deviceMemory < 4) {
+      onProgress?.('メモリ保護のため、この端末では軽快なOS内蔵ニューラル音声を使用します。');
+      this.#tier = 'os-neural';
+      return false;
+    }
+
+    this.#kokoroLoading = true;
+    try {
+      onProgress?.('スタジオAI音声 (Kokoro-82M Apache-2.0) を準備中… 初回のみキャッシュします');
+      const cdnUrl = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm';
+      const mod = await import(/* @vite-ignore */ cdnUrl);
+      const hasWebGpu = Boolean(nav && 'gpu' in nav && nav.gpu);
+      this.#kokoroInstance = await mod.KokoroTTS.from_pretrained(
+        'onnx-community/Kokoro-82M-v1.0-ONNX',
+        {
+          dtype: 'q8',
+          device: hasWebGpu ? 'webgpu' : 'wasm',
+          revision: '1939ad2a8e416c0acfeecc08a694d14ef25f2231',
+        },
+      );
+      this.#tier = 'kokoro-ai';
+      onProgress?.('スタジオAI音声 (Kokoro-82M) が有効になりました');
+      return true;
+    } catch {
+      this.#tier = 'os-neural';
+      onProgress?.('OS内蔵ニューラル音声モードへ自動切替しました');
+      return false;
+    } finally {
+      this.#kokoroLoading = false;
+    }
+  }
+
+  useOsNeuralVoice(): void {
+    this.clearNext();
+    this.#tier = 'os-neural';
+  }
+
+  hasVoice(lang: Language): boolean {
+    return (this.#tier !== 'os-neural' && lang === 'ja') || !!this.#pickOsVoices(lang).commentator;
+  }
+
+  #pickOsVoices(lang: Language): {
+    commentator: SpeechSynthesisVoice | null;
+    listener: SpeechSynthesisVoice | null;
+  } {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return { commentator: null, listener: null };
+    }
+    const prefix = lang === 'en' ? 'en' : 'ja';
+    const voices = window.speechSynthesis
+      .getVoices()
+      .filter((v) => v.localService && v.lang.toLowerCase().startsWith(prefix));
+
+    if (voices.length === 0) return { commentator: null, listener: null };
+
+    // Rank neural / natural OS voices highest
+    const scoreVoice = (v: SpeechSynthesisVoice): number => {
+      const n = v.name.toLowerCase();
+      let s = 0;
+      if (n.includes('natural') || n.includes('neural') || n.includes('online')) s += 50;
+      if (n.includes('siri') || n.includes('enhanced') || n.includes('premium')) s += 40;
+      if (n.includes('google')) s += 30;
+      return s;
+    };
+
+    const sorted = [...voices].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+
+    const maleHints = ['keita', 'otoya', 'ichiro', 'takumi', 'daniel', 'guy', 'david'];
+    const femaleHints = [
+      'nanami',
+      'kyoko',
+      'haruka',
+      'ayumi',
+      'female',
+      'samantha',
+      'aria',
+      'jenny',
+    ];
+
+    const male =
+      sorted.find((v) => maleHints.some((h) => v.name.toLowerCase().includes(h))) ?? sorted[0];
+    const female =
+      sorted.find((v) => v !== male && femaleHints.some((h) => v.name.toLowerCase().includes(h))) ??
+      sorted.find((v) => v !== male) ??
+      sorted[0];
+
+    return { commentator: male, listener: female };
+  }
+
+  /**
+   * Speaks a TV-style multi-line dialogue between Commentator and Listener.
+   */
+  async speakDialogue(
+    lines: DialogueLine[],
+    lang: Language = 'ja',
+    onLineChange?: (index: number) => void,
+  ): Promise<void> {
+    this.stopSpeech();
+    if (this.#muted || lines.length === 0) return;
+
+    const sessionId = ++this.#speakingId;
+    const localStudio = this.localStudio && lang === 'ja';
+    // The local studio handles laughter and the following phrase in one utterance.
+    const parts = lines.flatMap((line, index) => {
+      if (localStudio) return [{ line, index }];
+      const text = line.speechText ?? line.text;
+      const laugh = line.delivery === 'laugh' && /^(あははっ！|ははっ。|ふふっ。)\s*/.exec(text);
+      if (!laugh) return [{ line, index }];
+      return [
+        { line: { ...line, speechText: laugh[1].replace('っ', '') }, index },
+        {
+          line: {
+            ...line,
+            delivery: undefined,
+            speechText: text.slice(laugh[0].length),
+            pauseMs: 150,
+          },
+          index,
+        },
+      ];
+    });
+
+    let start = 0;
+    if (localStudio || (this.#tier === 'kokoro-ai' && this.#kokoroInstance && lang === 'ja')) {
+      const ctx = this.#ensureContext();
+      if (ctx) {
+        const controller = (this.#request = new AbortController());
+        const prepare = (i: number) => {
+          const l = parts[i].line;
+          const id = l.role === 'listener' ? this.#pair.listener : this.#pair.commentator;
+          const next = this.#next;
+          if (i === 0 && next?.key === JSON.stringify([id, l])) {
+            this.#next = undefined;
+            controller.signal.addEventListener('abort', () => next.request.abort(), { once: true });
+            return next.data
+              .then((data) => (data ? ctx.decodeAudioData(data) : null))
+              .catch(() => null);
+          }
+          this.clearNext();
+          return this.#render(l, id, controller.signal)
+            .then((data) => ctx.decodeAudioData(data))
+            .catch(() => null);
+        };
+        let pending = localStudio ? prepare(0) : undefined;
+        for (let i = 0; i < parts.length; i++) {
+          if (this.#speakingId !== sessionId) return;
+          const { line, index } = parts[i];
+          if (line.pauseMs) await this.#pause(line.pauseMs);
+          if (this.#speakingId !== sessionId) return;
+          const voiceId = line.role === 'listener' ? 'jf_alpha' : 'jm_kumo';
+          try {
+            let buf: AudioBuffer;
+            if (pending) {
+              const decoded = await pending;
+              if (!decoded) throw new Error('音声を生成できませんでした');
+              buf = decoded;
+              if (this.#speakingId !== sessionId) return;
+              // Limit speculative synthesis to the next line of the current dialogue.
+              if (i + 1 < parts.length) pending = prepare(i + 1);
+            } else {
+              const audioObj = await this.#kokoroInstance.generate(line.speechText ?? line.text, {
+                voice: voiceId,
+              });
+              const samples: Float32Array = audioObj.audio;
+              buf = ctx.createBuffer(1, samples.length, audioObj.sampling_rate || 24000);
+              buf.getChannelData(0).set(samples);
+            }
+            if (this.#speakingId !== sessionId) return;
+            onLineChange?.(index);
+
+            await new Promise<void>((resolve) => {
+              const src = ctx.createBufferSource();
+              src.buffer = buf;
+              src.connect(ctx.destination);
+              if (!localStudio && this.#recordDest) src.connect(this.#recordDest);
+              this.#activeAudioSource = src;
+              src.onended = () => resolve();
+              src.start();
+            });
+          } catch {
+            if (this.#speakingId !== sessionId) return;
+            start = i;
+            controller.abort();
+            this.useOsNeuralVoice();
+            this.onVoiceFallback?.();
+            break;
+          }
+        }
+        if (this.#tier !== 'os-neural') {
+          if (this.#speakingId === sessionId) onLineChange?.(-1);
+          return;
+        }
+      }
+    }
+
+    // Tier 1: Instant 0MB OS Neural TTS with dual-persona pitch/rate separation
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+    const { commentator, listener } = this.#pickOsVoices(lang);
+    if (!commentator || !listener) {
+      onLineChange?.(-1);
+      return;
+    }
+    const sameVoice = commentator && listener && commentator.name === listener.name;
+
+    for (let i = start; i < parts.length; i++) {
+      if (this.#speakingId !== sessionId) return;
+      const { line, index } = parts[i];
+      if (line.pauseMs) await this.#pause(line.pauseMs);
+      if (this.#speakingId !== sessionId) return;
+      onLineChange?.(index);
+      const textToRead = line.speechText ?? line.text;
+
+      await new Promise<void>((resolve) => {
+        const utter = new SpeechSynthesisUtterance(textToRead);
+        utter.lang = lang === 'en' ? 'en-US' : 'ja-JP';
+        if (line.role === 'listener') {
+          if (listener) utter.voice = listener;
+          utter.pitch = sameVoice ? 1.14 : 1.06;
+          utter.rate = 1.03;
+        } else {
+          if (commentator) utter.voice = commentator;
+          utter.pitch = sameVoice ? 0.88 : 0.94;
+          utter.rate = 0.97;
+        }
+        if (line.delivery === 'laugh') {
+          utter.pitch += 0.16;
+          utter.rate = 1.16;
+        }
+        if (line.delivery === 'surprise') {
+          utter.pitch += 0.09;
+          utter.rate = 1.08;
+        }
+        if (line.delivery === 'dry') {
+          utter.pitch -= 0.06;
+          utter.rate = 0.86;
+        }
+        if (line.delivery === 'quiet') {
+          utter.volume = 0.92;
+          utter.rate = 0.93;
+        }
+        utter.onend = () => resolve();
+        utter.onerror = () => resolve();
+        window.speechSynthesis.speak(utter);
+      });
+    }
+
+    if (this.#speakingId === sessionId) {
+      onLineChange?.(-1);
+    }
+  }
+}
