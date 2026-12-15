@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-16
+
+### Performance
+- **探索バッファのモジュール再利用化＆世代管理置換表（`src/deep-search.ts`）**
+  - `deepSearch()` 呼び出しごとの約 2.5 MB の TypedArray 確保・ゼロ初期化を廃止し、モジュールスコープで再利用するように変更。
+  - 置換表クリアを `searchGen` カウンタのインクリメント（255 回に 1 回のみ `ttFlag.fill(0)`）へ置き換え、短時間連続解析の起動オーバーヘッドを解消。
+- **先後分離・10 KB 履歴テーブル＆512 スロット Countermove（`src/search-board.ts` / `src/deep-search.ts`）**
+  - `SearchBoard.pieceType(m)` を追加し、`history` を 512 KB `Int32Array` から先後別 `[side][pieceType][to]` の 10 KB `Int16Array`（メモリ 98% 削減・駒打ち衝突解消）、`counterMove` を手番別 512 スロットへ整理。
+- **実測ベンチマーク・サイズ**
+  - 短時間連続探索（40 ms × 20 局面合計）：探索ノード数 **192,554 → 259,748（+34.9%）**、平均到達深さ **4.75 → 4.95 手**。
+  - v1.0.0 との 10 番勝負（100 ms/手・先後入替）：**6 勝 3 敗 1 分**（反則 0）。
+  - Chrome 実機 E2E 深読み：0.98 秒で **深さ 10 手・795,403 局面**到達。
+  - バンドルサイズ（gzip 上限 80.0 KiB）：`dist/embed.min.js` **60.4 KiB** / `docs/app.min.js` **79.7 KiB**。
+
+### Tests
+- `tests/deep.test.ts` に連続 `deepSearch()` 呼び出し間の置換表世代分離テストを追加。
+
 ## [1.0.0] - 2026-12-16
 
 ### Added
@@ -47,4 +64,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
 - Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
 
+[1.0.1]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/sakunokyumei/ShogiCast/releases/tag/v1.0.0

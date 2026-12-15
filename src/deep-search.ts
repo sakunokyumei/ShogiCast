@@ -13,7 +13,29 @@ const MATE = 30000,
   TT_EXACT = 1,
   TT_LOWER = 2,
   TT_UPPER = 3,
+  HIST_SIDE = 15 * 169,
   STOP = Symbol('deadline');
+
+// Reusable module-level buffers avoid ~2.5 MB of typed-array allocation per search call.
+const ttLo = new Int32Array(TT_SIZE);
+const ttHi = new Int32Array(TT_SIZE);
+const ttScore = new Int16Array(TT_SIZE);
+const ttDepth = new Int8Array(TT_SIZE);
+const ttFlag = new Uint8Array(TT_SIZE);
+const ttMove = new Int32Array(TT_SIZE);
+const ttGen = new Uint8Array(TT_SIZE);
+const pvTable = new Int32Array(MAX_PLY * MAX_PLY);
+const pvLen = new Int8Array(MAX_PLY);
+const pathLo = new Int32Array(MAX_PLY);
+const pathHi = new Int32Array(MAX_PLY);
+const killer1 = new Int32Array(MAX_PLY);
+const killer2 = new Int32Array(MAX_PLY);
+const counterMove = new Int32Array(512);
+const history = new Int16Array(2 * HIST_SIDE);
+const moveBuf = new Int32Array(MAX_PLY * MAX_MOVES);
+const scoreBuf = new Int32Array(MAX_PLY * MAX_MOVES);
+const quietHistBuf = new Int32Array(MAX_PLY * 64);
+let searchGen = 0;
 
 const mateDistance = (score: number) =>
   Math.abs(score) > MATE_THRESHOLD ? Math.sign(score) * (MATE - Math.abs(score)) : undefined;
@@ -62,33 +84,20 @@ export function deepSearch(
   const recorded = pos.createMoveByUSI(played);
   if (!actual || !recorded || !pos.isValidMove(recorded)) throw new Error('本譜の手が不正です');
 
-  // Fixed-size typed-array transposition table (no string/object allocations).
-  const ttLo = new Int32Array(TT_SIZE);
-  const ttHi = new Int32Array(TT_SIZE);
-  const ttScore = new Int16Array(TT_SIZE);
-  const ttDepth = new Int8Array(TT_SIZE);
-  const ttFlag = new Uint8Array(TT_SIZE);
-  const ttMove = new Int32Array(TT_SIZE);
-  const ttGen = new Uint8Array(TT_SIZE);
+  // Advance generation instead of zeroing the entire TT every call.
+  searchGen = (searchGen + 1) & 255;
+  if (searchGen === 0) {
+    ttFlag.fill(0);
+    searchGen = 1;
+  }
+  killer1.fill(0);
+  killer2.fill(0);
+  counterMove.fill(0);
+  history.fill(0);
 
-  // Triangular PV table and repetition path stack.
-  const pvTable = new Int32Array(MAX_PLY * MAX_PLY);
-  const pvLen = new Int8Array(MAX_PLY);
-  const pathLo = new Int32Array(MAX_PLY);
-  const pathHi = new Int32Array(MAX_PLY);
-
-  // Two killer slots per ply, countermove table, history table, and zero-alloc buffers.
-  const killer1 = new Int32Array(MAX_PLY);
-  const killer2 = new Int32Array(MAX_PLY);
-  const counterMove = new Int32Array(256);
-  const history = new Int32Array(1 << 17);
-  const moveBuf = new Int32Array(MAX_PLY * MAX_MOVES);
-  const scoreBuf = new Int32Array(MAX_PLY * MAX_MOVES);
-  const quietBuf = new Int32Array(MAX_PLY * 64);
-
+  const curGen = searchGen;
   let nodes = 0,
     previous = 0,
-    gen = 0,
     iterDepth = 0,
     prevPlayedScore = 0;
   let completed: DeepResult | undefined;
@@ -156,10 +165,16 @@ export function deepSearch(
       if (best > alpha) alpha = best;
     }
 
-    // Transposition table lookup.
+    // Transposition table lookup (ignore stale entries from previous searches).
     let ttBest = 0;
     const ttIdx = hLo & TT_MASK;
-    if (depth > 0 && ttFlag[ttIdx] !== 0 && ttLo[ttIdx] === hLo && ttHi[ttIdx] === hHi) {
+    if (
+      depth > 0 &&
+      ttGen[ttIdx] === curGen &&
+      ttFlag[ttIdx] !== 0 &&
+      ttLo[ttIdx] === hLo &&
+      ttHi[ttIdx] === hHi
+    ) {
       ttBest = ttMove[ttIdx];
       if (!isPv && ply > 0 && ttDepth[ttIdx] >= depth) {
         const sc = fromTTScore(ttScore[ttIdx], ply);
@@ -223,13 +238,16 @@ export function deepSearch(
       n = board.generateMoves(moveBuf, mBase, quiet, false);
     }
 
+    const sideBase = board.side > 0 ? 0 : HIST_SIDE;
+    const cmSlot = (board.side > 0 ? 0 : 256) | prevTo;
     const qBase = ply * 64;
     const k1 = killer1[ply];
     const k2 = killer2[ply];
-    const cm = prevTo ? counterMove[prevTo] : 0;
+    const cm = prevTo ? counterMove[cmSlot] : 0;
 
     for (let i = 0; i < n; i++) {
       const m = moveBuf[mBase + i];
+      const hIdx = sideBase + board.pieceType(m) * 169 + (m & 255);
       scoreBuf[mBase + i] =
         ply === 0 && m === actual
           ? 10000000
@@ -237,7 +255,7 @@ export function deepSearch(
             ? 5000000
             : board.priority(m) * 16 +
               (m === k1 ? 60000 : m === k2 ? 50000 : m === cm ? 42000 : 0) +
-              history[m];
+              history[hIdx];
     }
 
     let legal = 0;
@@ -267,6 +285,7 @@ export function deepSearch(
 
       const move = moveBuf[mBase + i];
       const isPromote = (move & PROMOTE) !== 0;
+      const mover = board.pieceType(move);
 
       // Delta pruning in quiescence search.
       if (quiet && alpha < MATE_THRESHOLD) {
@@ -371,21 +390,22 @@ export function deepSearch(
             killer2[ply] = k1;
             killer1[ply] = move;
           }
-          if (prevTo) counterMove[prevTo] = move;
+          if (prevTo) counterMove[cmSlot] = move;
           const bonus = depth * depth;
-          history[move] = Math.min(30000, history[move] + bonus);
+          const hIdx = sideBase + mover * 169 + moveTo;
+          history[hIdx] = Math.min(20000, history[hIdx] + bonus);
           // Penalize earlier quiet moves that failed to cause a cutoff.
           const malus = bonus >> 1;
           for (let q = 0; q < quietsTried; q++) {
-            const qm = quietBuf[qBase + q];
-            history[qm] = Math.max(-15000, history[qm] - malus);
+            const qIdx = quietHistBuf[qBase + q];
+            history[qIdx] = Math.max(-15000, history[qIdx] - malus);
           }
         }
         break;
       }
 
       if (isQuietMove && depth > 0 && quietsTried < 64) {
-        quietBuf[qBase + quietsTried++] = move;
+        quietHistBuf[qBase + quietsTried++] = sideBase + mover * 169 + moveTo;
       }
     }
 
@@ -395,14 +415,14 @@ export function deepSearch(
       best = alpha;
     }
 
-    if (depth > 0 && (ttFlag[ttIdx] === 0 || depth >= ttDepth[ttIdx] || ttGen[ttIdx] !== gen)) {
+    if (depth > 0 && (ttFlag[ttIdx] === 0 || depth >= ttDepth[ttIdx] || ttGen[ttIdx] !== curGen)) {
       ttLo[ttIdx] = hLo;
       ttHi[ttIdx] = hHi;
       ttScore[ttIdx] = toTTScore(best, ply);
       ttDepth[ttIdx] = depth;
       ttFlag[ttIdx] = best <= initialAlpha ? TT_UPPER : best >= beta ? TT_LOWER : TT_EXACT;
       ttMove[ttIdx] = bestMove;
-      ttGen[ttIdx] = gen;
+      ttGen[ttIdx] = curGen;
     }
 
     return best;
@@ -411,7 +431,6 @@ export function deepSearch(
   try {
     for (let depth = 2; depth <= maxDepth; depth++) {
       iterDepth = depth;
-      gen = depth & 255;
       playedMoves = [];
       const bestScore = search(depth, -INF, INF, 0, true, 0);
       if (!playedMoves.length) throw new Error('本譜の手を再現できません');

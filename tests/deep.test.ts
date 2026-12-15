@@ -106,4 +106,14 @@ describe('deep search', () => {
     const res = deepSearch(sfen, '5g5f', 3000, undefined, 4)!;
     expect(res.actualMateDistance).toBe(-4);
   });
+  it('isolates transposition table across consecutive deepSearch calls', () => {
+    const mateRes = deepSearch('4k4/9/4G4/9/9/9/9/9/4K4 b G 1', 'G*5b', 1000, undefined, 4)!;
+    expect(mateRes.mate).toBe(true);
+    const startRes = deepSearch(new Position().sfen, '7g7f', 1000, undefined, 4)!;
+    expect(startRes.depth).toBe(4);
+    expect(startRes.mate).toBe(false);
+    const mirrorMate = deepSearch('4k4/9/9/9/9/9/4g4/9/4K4 w g 1', 'G*5h', 1000, undefined, 4)!;
+    expect(mirrorMate.mate).toBe(true);
+    expect(mirrorMate.score).toBe(-mateRes.score);
+  });
 });

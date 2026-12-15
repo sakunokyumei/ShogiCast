@@ -74,37 +74,26 @@ for (let sq = 0; sq < W * W; sq++) {
 const PST = new Int16Array(W * W * 32);
 for (let i = 0; i < 81; i++) {
   const sq = squares[i];
-  const f = fileOf[sq] - 2; // 0..8
-  const centerDist = Math.abs(f - 4); // 0 at file 5, 4 at edges
+  const centerDist = Math.abs(fileOf[sq] - 6);
+  const cd = 4 - centerDist;
   for (let side = -1; side <= 1; side += 2) {
-    const r = side > 0 ? relRankB[sq] : relRankW[sq]; // 1 (enemy back rank) .. 9 (own back rank)
-    const adv = 9 - r; // 0..8
+    const r = side > 0 ? relRankB[sq] : relRankW[sq];
+    const adv = 9 - r;
     for (let t = 1; t <= 14; t++) {
       let val = t === KING ? 0 : PIECE_VAL[t];
       if (t === KING) {
-        // Prefer castled king on back two ranks away from center file.
-        const backBonus = r === 9 ? 25 : r === 8 ? 35 : r === 7 ? 0 : -(7 - r) * 35;
-        const castleBonus = centerDist === 2 || centerDist === 3 ? 25 : centerDist === 0 ? -25 : 5;
-        val += backBonus + castleBonus;
-      } else if (t === PAWN) {
-        val += adv * 8 + (4 - centerDist) * 2;
-      } else if (t === LANCE) {
-        val += adv * 4;
-      } else if (t === KNIGHT) {
-        val += adv * 5 + (r <= 5 ? 15 : 0) - (centerDist === 4 ? 12 : 0);
-      } else if (t === SILVER) {
-        val += adv * 4 + (4 - centerDist) * 4;
-      } else if (t === GOLD || (t >= 9 && t <= 12)) {
-        val += adv * 4 + (4 - centerDist) * 5 + (r <= 3 ? 18 : 0);
-      } else if (t === BISHOP) {
-        val += adv * 3 + (4 - centerDist) * 6;
-      } else if (t === ROOK) {
-        val += adv * 4 + (r <= 3 ? 40 : 0);
-      } else if (t === HORSE) {
-        val += adv * 4 + (4 - centerDist) * 10 + (r <= 3 ? 35 : 0);
-      } else if (t === DRAGON) {
-        val += adv * 5 + (4 - centerDist) * 6 + (r <= 3 ? 55 : 0);
-      }
+        val +=
+          (r === 9 ? 25 : r === 8 ? 35 : r === 7 ? 0 : -(7 - r) * 35) +
+          (centerDist === 2 || centerDist === 3 ? 25 : centerDist === 0 ? -25 : 5);
+      } else if (t === PAWN) val += adv * 8 + cd * 2;
+      else if (t === LANCE) val += adv * 4;
+      else if (t === KNIGHT) val += adv * 5 + (r <= 5 ? 15 : 0) - (centerDist === 4 ? 12 : 0);
+      else if (t === SILVER) val += adv * 4 + cd * 4;
+      else if (t === GOLD || (t >= 9 && t <= 12)) val += adv * 4 + cd * 5 + (r <= 3 ? 18 : 0);
+      else if (t === BISHOP) val += adv * 3 + cd * 6;
+      else if (t === ROOK) val += adv * 4 + (r <= 3 ? 40 : 0);
+      else if (t === HORSE) val += adv * 4 + cd * 10 + (r <= 3 ? 35 : 0);
+      else if (t === DRAGON) val += adv * 5 + cd * 6 + (r <= 3 ? 55 : 0);
       PST[(sq << 5) | (side * t + 15)] = side * val;
     }
   }
@@ -478,12 +467,18 @@ export class SearchBoard {
     this.hashHi ^= Z_SIDE_HI;
   }
 
+  // Piece type (1..14) of the moving or dropped piece before making `m`.
+  pieceType(m: number) {
+    const from = fromOf(m);
+    if (from <= 7) return from;
+    const f = this.board[from];
+    return f < 0 ? -f : f;
+  }
+
   priority(m: number) {
-    const from = fromOf(m),
-      v = this.board[m & 255];
+    const v = this.board[m & 255];
     const victim = v < 0 ? -v : v;
-    const f = from <= 7 ? from : this.board[from];
-    const t = f < 0 ? -f : f;
+    const t = this.pieceType(m);
     return (
       (victim ? 10000 + PIECE_VAL[victim] * 8 - PIECE_VAL[t] : 0) +
       (m & PROMOTE ? 4000 + PIECE_VAL[promote[t]] - PIECE_VAL[t] : 0)
