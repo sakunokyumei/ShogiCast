@@ -2,13 +2,15 @@
 
 棋譜を読み込むと、初手から最終手まで日本語の解説が付きます。端末内で局面を解析し、候補手と形勢推移を表示します。気になる一手は、盤上で指せる問題として切り出せます。
 
+**Web版をすぐ試す**：https://sakunokyumei.github.io/ShogiCast/
+
 [English](./README.en.md) ・ [変更履歴](./CHANGELOG.md) ・ [開発への参加](./CONTRIBUTING.md) ・ [不具合の非公開報告](./SECURITY.md) ・ [行動規範](./CODE_OF_CONDUCT.md)
 
 ## 使い方を選ぶ
 
 | 目的 | 開き方 |
 | --- | --- |
-| インストールせずに一局を解説 | 単体HTMLをブラウザで開く |
+| ブラウザですぐ一局を解説 | [公開Webアプリ](https://sakunokyumei.github.io/ShogiCast/) を開く（オフライン単体版は [shogi-cast.html](./shogi-cast.html)） |
 | 二人のAI実況を聴く | ソースZIPを展開して Windows は `NaturalVoice.cmd`、macOS/Linux は `npm run studio:natural` を実行 |
 | 複数の棋譜をまとめて読み込む | [CLIの使い方](#複数の棋譜をまとめて解析する) |
 | 自分のアプリで使う | [開発者向けAPI](#開発者向けapi) と [埋め込み](#埋め込み) |

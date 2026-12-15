@@ -1,5 +1,7 @@
 # ShogiCast
 
+**Try the Live Web App**: https://sakunokyumei.github.io/ShogiCast/
+
 [日本語](./README.md) · [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Code of Conduct](./CODE_OF_CONDUCT.md)
 
 **ShogiCast** is a zero-backend, privacy-first Shogi commentary studio, Next-Move Card creator, Web Component, and batch CLI. Load any KIF / KI2 / CSA / JKF / USI / SFEN game record to get move-by-move Japanese commentary, dual-speaker broadcast dialogue, local search evaluation, highlights, and shareable interactive cards — all running 100% locally in your browser or Node.js.
@@ -8,7 +10,7 @@
 
 | Goal | How to run |
 | --- | --- |
-| Try immediately with zero install | Open [shogi-cast.html](./shogi-cast.html) in Chrome or any modern browser |
+| Try immediately with zero install | Open the [Live Web App](https://sakunokyumei.github.io/ShogiCast/) (or offline standalone [shogi-cast.html](./shogi-cast.html)) |
 | Listen to local dual-speaker AI voices | Extract the source ZIP and run `NaturalVoice.cmd` / `VOICEVOX.cmd` (Windows) or `npm run studio:natural` / `npm run studio:voicevox` (macOS / Linux / Windows) |
 | Batch-analyse multiple game records | Use the CLI: `shogi-cast game1.kif game2.csa > commentary.txt` |
 | Embed interactive cards in your site | Use `<shogi-cast>` Web Component or the ESM SDK |
