@@ -41,7 +41,7 @@ jobs:
             shogi-cast.html
             SHA256SUMS
           if-no-files-found: error
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: runner.os == 'Linux' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
           path: ./docs
