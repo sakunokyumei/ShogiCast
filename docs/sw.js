@@ -1,5 +1,5 @@
 const prefix = 'shogi-cast:' + self.registration.scope + ':';
-const name = prefix + '8b0090dfbd5b';
+const name = prefix + '527049d0bf5e';
 const assets = ['./', './index.html', './app.min.js', './manifest.webmanifest'];
 self.addEventListener('install', (event) => {
   event.waitUntil(
