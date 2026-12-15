@@ -1,11 +1,50 @@
-# 変更履歴
+# Changelog
 
-## 1.0.0
+All notable changes to **ShogiCast** are documented in this file.
 
-- 棋譜の主手順をローカルで解析し、二人の実況、候補手、形勢グラフ、深読み、見どころ再生を提供します。
-- 次の一手カードの埋め込み（`<shogi-cast>`）、URL・復元用PNG・短い動画の出力に対応しています。
-- 全手の実況台本をブラウザからUTF-8のテキストで保存可能にしました。
-- 複数棋譜を処理する `shogi-cast` CLI と、解析・見どころ抽出・台本作成の公開APIを追加しました。
-- 盤面での矢印キー移動、駒と移動候補の読み上げ用説明、動きの軽減に対応しました。
-- 端末の音声と別途導入するローカル音声（Supertonic 3 / VOICEVOX）に対応しています。
-- 配布ファイルの検査、チェックサム生成、パッケージの利用テスト、CI、サイズバジェット分析、Biome Linter を整備しました。
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-16
+
+### Added
+- **一局まるごと将棋解説＆二人のAI実況スタジオ**
+  - KIF / KI2 / CSA / JKF / USI / SFEN 棋譜（UTF-8 / Shift_JIS 自動判別、最大 8 MiB）の読み込みと全手解説生成に対応。
+  - 大盤解説・控室検討・熱血実況・将棋教室の 4 スタイル、3 種類の口調（笑いあり・辛口・落ち着き）による掛け合い字幕・音声再生、形勢推移グラフ、見どころ再生、全手実況台本（UTF-8 TXT）保存を実装。
+- **次の一手カード Web Component・SDK・CLI・オフライン配布**
+  - `<shogi-cast>` Web Component（`sc-move` / `sc-persona` / `sc-open-creator` / `sc-error` イベント、`--sc-*` CSS 変数）、ESM SDK（`shogi-cast` / `shogi-cast/embed`）、バッチ解析 CLI `shogi-cast` を提供。
+  - ゼロバックエンドで動作する PWA 静的サイト（`docs/` + Service Worker）、オフライン単体 HTML（`shogi-cast.html`）、決定論的ソース ZIP（`shogi-cast-source.zip`）および `SHA256SUMS` を整備。
+- **共有・メディア書き出し**
+  - サーバーログへ局面を残さない `#c=` フラグメント URL 圧縮共有（`?c=` フォールバック対応）。
+  - 1080×1080 盤面画像にトークンを埋め込む Cartridge PNG（`shogi-cast` `tEXt` チャンク書き込み／旧 `shogi-next-move` チャンク読み込み互換）。
+  - Canvas + MediaRecorder + Web Audio 駒音によるクライアント完結の 4 秒ティーザー動画書き出し。
+- **音声エンジン連携**
+  - OS 内蔵 TTS、Web Audio 手続き的駒音、オンデマンドローカル音声（Windows 用 `NaturalVoice.cmd` / `npm run studio:natural` による Supertonic 3 ONNX、`VOICEVOX.cmd` / `npm run studio:voicevox` による VOICEVOX 接続、実験機能 Kokoro-82M）に対応。
+- **アクセシビリティ＆多言語**
+  - キーボード盤面操作（`Tab` / 矢印キー / `Enter`・`Space`）、動きの軽減、英語カード表示切替・駒補助表記（`intl-pieces`）、英語ドキュメント [README.en.md](./README.en.md) を整備。
+- **開発・品質保証基盤**
+  - Vitest 単体テスト（35 テスト）、Playwright Chrome E2E（盤面・深読み・PNG 復元・動画・オフライン SW）、npm 消費者 `NodeNext` / CLI テスト、Biome Linter/Formatter、80 KiB gzip バジェット自動検査（`npm run size` 内訳分析付き）、GitHub Actions CI / Pages デプロイ / タグ連動リリース自動化を構築。
+
+### Performance
+- **深読み探索エンジン（`src/search-board.ts` / `src/deep-search.ts`）を刷新**
+  - 64-bit（32bit×2）Zobrist ハッシュの `make`/`undo` O(1) 差分更新と 131,072 エントリ固定長 TypedArray 置換表（詰み距離 ply 正規化＋世代・深さ優先置換）を導入。
+  - 事前確保バッファによるゼロアロケーション指し手生成、Triangular PV テーブル、遅延選択ソートにより探索中のヒープ確保を排除。
+  - PVS、Null Move Pruning（NMP）、Reverse Futility Pruning（RFP）、Futility Pruning、静止探索 Delta Pruning、Mate Distance Pruning、IIR、LMR、王手延長、2 スロットキラー手・Countermove・History Malus、本譜手 Aspiration Window を導入。
+  - 数式展開 Piece-Square Table の O(1) 差分更新、持ち駒柔軟性ボーナス、玉周辺 5×5 リング走査による安全度・寄せ評価を追加。
+- **実測ベンチマーク**
+  - 固定深さ 5（5 局面合計）：15,808 ms（2,314,020 ノード）→ **1,301 ms（426,884 ノード）**（約 12.1 倍高速化・ノード 81.6% 削減、5 手詰め局面は 945 ms → 4 ms）。
+  - 固定 300 ms 予算（5 局面平均到達深さ）：3.40 手 → **8.20 手**。
+  - 旧版との 6 番勝負（80 ms/手・先後入替）：**新エンジン 6 勝 0 敗 0 分**（反則 0）。
+  - Chrome 実機 E2E 深読み：0.57 秒で **深さ 9 手・404,150 局面**到達（従来は 0.45 秒で深さ 6 手・64,231 局面）。
+  - バンドルサイズ（gzip 上限 80.0 KiB）：`dist/embed.min.js` **60.4 KiB** / `docs/app.min.js` **79.6 KiB**。
+
+### Security & Privacy
+- 棋譜解析時の Privacy-by-Design 匿名化を徹底（対局者名・棋戦名・日時・場所・コメントをパース時に即時破棄）。
+- ローカル TTS サーバーの `127.0.0.1` 限定・Host/Origin 厳密検証・入力サイズ/同時実行制限、Supertonic 3 のコミットハッシュ固定＋SHA-256 検証、Kokoro-82M の Hugging Face リビジョン固定を実装。`npm audit --audit-level=high` 脆弱性 0 件。
+
+### Fixed
+- RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
+- Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
+
+[1.0.0]: https://github.com/sakunokyumei/ShogiCast/releases/tag/v1.0.0

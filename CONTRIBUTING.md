@@ -46,3 +46,4 @@ npm run test:browser
 - `npm run release:local` で検証、ビルド、ブラウザテストを実施し、ソースZIPと単体HTMLの SHA256SUMS を作ります。同じ入力、Python、圧縮ライブラリでZIPの時刻と順序を固定します。
 - ZIPを別フォルダに展開して導入手順を確認します。パッケージのバージョン、変更履歴、ライセンスを確認し、必要なら `npm pack` でローカルの配布用tgzを作ります。これらの手順で外部公開は行いません。
 - Pages 配信を使う場合は GitHub 側で配信元と権限を設定してください。Security の非公開報告窓口と保守担当者の連絡手段も公開前に設定してください。
+- GitHub Release を切る場合は `CHANGELOG.md` と `package.json` のバージョンを更新して `main` にプッシュ後、`git tag -a vX.Y.Z -m "ShogiCast vX.Y.Z" && git push origin vX.Y.Z` を実行してください。`.github/workflows/release.yml` が検証・ビルド・`CHANGELOG.md` 抽出・配布アセット（`shogi-cast.html` / `shogi-cast-source.zip` / `SHA256SUMS`）添付付きリリースを自動作成します。
