@@ -119,7 +119,18 @@ try {
   assert.ok(counters.tts >= 2);
   await page.click('#model-close');
 
-  // 4. Load sample KIF and check commentary status + inline #review-model-bar quick switching
+  // 4. Play one move vs connected External Alpha in Hirate Play Mode
+  await page.selectOption('#play-level', 'entry');
+  await page.click('.sq[aria-label="7七"]');
+  await page.click('.sq[aria-label="7六"][data-legal]');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('#play-moves .play-move-item').length === 2 &&
+      document.querySelector('#play-eval')?.textContent?.includes('External Alpha'),
+  );
+
+  // 5. Switch to Review tab, load sample KIF, and test inline model switching + commentary + deep search
+  await page.click('#tab-review');
   await page.click('#load-sample-kif-btn');
   await page.getByText('AI解析 (External Alpha) 36 / 36', { exact: true }).waitFor();
   await page.waitForFunction(
@@ -147,7 +158,7 @@ try {
   await page.getByText('深読み完了（External Beta）', { exact: true }).waitFor();
   assert.match(await page.innerText('#review-depth'), /深さ 7手まで完了.*External Beta/);
 
-  assert.equal(counters.analyzeAlpha, 36);
+  assert.equal(counters.analyzeAlpha, 37);
   assert.equal(counters.analyzeBeta, 36);
   assert.equal(counters.deep, 1);
   assert.ok(counters.commentary >= 2);

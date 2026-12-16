@@ -11,6 +11,7 @@ export { highlights } from './highlights';
 export * from './model-client';
 export * from './model-protocol';
 export * from './moves';
+export * from './play-state';
 export * from './pronunciation';
 export * from './samples';
 export * from './sanitizer';

@@ -10,7 +10,7 @@
 
 | 目的 | 開き方 |
 | --- | --- |
-| ブラウザですぐ一局を解説 | [公開Webアプリ](https://sakunokyumei.github.io/ShogiCast/) を開く（オフライン単体版は [shogi-cast.html](./shogi-cast.html)） |
+| ブラウザですぐ対局・一局解説 | [公開Webアプリ](https://sakunokyumei.github.io/ShogiCast/) を開く（平手初期局面から AI／ローカルモデル／2人対局、そのまま感想戦も可能。オフライン単体版は [shogi-cast.html](./shogi-cast.html)） |
 | 二人のAI実況を聴く | ソースZIPを展開して Windows は `NaturalVoice.cmd`、macOS/Linux は `npm run studio:natural` を実行 |
 | 外部エンジン・Ollamaを繋ぐ | Windows は `ModelServer.cmd`（または `npm run model:server`）を起動し、画面上部の「ローカルモデル」から接続（[プロトコル仕様](./docs/PROTOCOL.md)） |
 | 複数の棋譜をまとめて読み込む | [CLIの使い方](#複数の棋譜をまとめて解析する) |

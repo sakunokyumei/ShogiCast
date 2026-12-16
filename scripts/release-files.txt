@@ -64,6 +64,8 @@ src/model-client.ts
 src/model-protocol.ts
 src/model-settings.ts
 src/moves.ts
+src/play-state.ts
+src/play.ts
 src/pronunciation.ts
 src/review-worker.ts
 src/review.ts
@@ -76,9 +78,11 @@ src/types.ts
 src/video-exporter.ts
 src/voice-settings.ts
 src/voicevox.ts
+src/worker-loader.ts
 tests/core.test.ts
 tests/deep.test.ts
 tests/model-protocol.test.ts
+tests/play.test.ts
 tests/programme.test.ts
 tests/pronunciation.test.ts
 tests/review.test.ts

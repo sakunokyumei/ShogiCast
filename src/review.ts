@@ -8,22 +8,7 @@ import { type ModelHub, remoteAnalyze, remoteCommentary, remoteDeepSearch } from
 import { studioDialogue, type Tone } from './studio-dialogue';
 import { transcript } from './transcript';
 import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
-
-declare const __REVIEW_WORKER__: string;
-const workerSource = __REVIEW_WORKER__;
-
-function startWorker() {
-  const inline = (globalThis as { __SC_WORKER__?: string }).__SC_WORKER__ || workerSource;
-  if (!inline) {
-    return new Worker(new URL('./review-worker.js', import.meta.url));
-  }
-  const url = URL.createObjectURL(new Blob([inline], { type: 'text/javascript;charset=utf-8' }));
-  try {
-    return new Worker(url);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
+import { startWorker } from './worker-loader';
 
 export function createReview(
   player: ShogiCastElement,

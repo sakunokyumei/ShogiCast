@@ -558,7 +558,12 @@ export class ShogiCastElement extends BaseHTMLElement {
   #animTimers: number[] = [];
   #mounted = false;
   #review = false;
+  #playInteractive = false;
   #reviewFlip = false;
+
+  get #interactive(): boolean {
+    return this.#review ? this.#playInteractive : !this.#solvedOutcome;
+  }
 
   showReviewPosition(sfen: string, lastMove: string | undefined, flip: boolean): void {
     const pos = Position.newBySFEN(sfen);
@@ -566,10 +571,27 @@ export class ShogiCastElement extends BaseHTMLElement {
     this.#clearTimers();
     this.#audio.stopSpeech();
     this.#review = true;
+    this.#playInteractive = false;
     this.#reviewFlip = flip;
     this.#pos = pos;
     this.#selectedFrom = null;
     this.#legalTargets.clear();
+    this.#lastHighlightSq = lastMove ? Square.newByUSI(lastMove.slice(2, 4)) : null;
+    this.#render();
+  }
+
+  showPlayPosition(sfen: string, lastMove?: string, flip = false, interactive = true): void {
+    const pos = Position.newBySFEN(sfen);
+    if (!pos) return;
+    this.#clearTimers();
+    this.#audio.stopSpeech();
+    this.#review = true;
+    this.#playInteractive = interactive;
+    this.#reviewFlip = flip;
+    this.#pos = pos;
+    this.#selectedFrom = null;
+    this.#legalTargets.clear();
+    this.#solvedOutcome = null;
     this.#lastHighlightSq = lastMove ? Square.newByUSI(lastMove.slice(2, 4)) : null;
     this.#render();
   }
@@ -688,6 +710,7 @@ export class ShogiCastElement extends BaseHTMLElement {
 
   #resetToStart(autoSpeak = false): void {
     this.#review = false;
+    this.#playInteractive = false;
     this.#clearTimers();
     this.#audio.stopSpeech();
     const fresh = Position.newBySFEN(this.#card.sfen);
@@ -734,7 +757,7 @@ export class ShogiCastElement extends BaseHTMLElement {
   }
 
   #selectSource(source: Square | PieceType): void {
-    if (this.#solvedOutcome) return;
+    if (!this.#interactive) return;
     if (
       this.#selectedFrom &&
       ((source instanceof Square &&
@@ -771,7 +794,7 @@ export class ShogiCastElement extends BaseHTMLElement {
   }
 
   async #handleSquareTap(sq: Square): Promise<void> {
-    if (this.#solvedOutcome) return;
+    if (!this.#interactive) return;
 
     const targetMovePair = this.#legalTargets.get(sq.index);
     if (this.#selectedFrom && targetMovePair) {
@@ -803,6 +826,21 @@ export class ShogiCastElement extends BaseHTMLElement {
     this.#clearTimers();
     this.#selectedFrom = null;
     this.#legalTargets.clear();
+
+    if (this.#review && this.#playInteractive) {
+      this.#pos.doMove(move);
+      this.#lastHighlightSq = move.to;
+      this.#audio.playKomaSnap(move.promote || !!move.capturedPieceType);
+      this.#render();
+      this.dispatchEvent(
+        new CustomEvent('sc-play-move', {
+          detail: { usi: move.usi },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return;
+    }
 
     const usi = move.usi;
     this.#chosenUsi = usi;
@@ -1044,12 +1082,9 @@ export class ShogiCastElement extends BaseHTMLElement {
     if (!this.#review) root.appendChild(personaBar);
 
     // 3. Top Komadai
+    const interactive = this.#interactive;
     root.appendChild(
-      this.#renderKomadai(
-        topColor,
-        !this.#review && !this.#solvedOutcome && this.#pos.color === topColor,
-        lang,
-      ),
+      this.#renderKomadai(topColor, interactive && this.#pos.color === topColor, lang),
     );
 
     // 4. Shogi Board Grid
@@ -1080,7 +1115,7 @@ export class ShogiCastElement extends BaseHTMLElement {
         ? '将棋盤。矢印キーで移動、Enterで選択'
         : 'Board. Arrow keys move, Enter selects.',
     );
-    if (!this.#review)
+    if (interactive)
       grid.addEventListener('keydown', (event) => {
         if (event.altKey || event.ctrlKey || event.metaKey) return;
         const cell = (event.target as HTMLElement).closest('button');
@@ -1166,7 +1201,7 @@ export class ShogiCastElement extends BaseHTMLElement {
             .filter(Boolean)
             .join(' '),
         );
-        if (this.#review) {
+        if (!interactive) {
           cell.tabIndex = -1;
           cell.style.cursor = 'default';
         } else {
@@ -1201,16 +1236,12 @@ export class ShogiCastElement extends BaseHTMLElement {
     boardMain.append(grid, rankCol);
     boardFrame.appendChild(boardMain);
     root.appendChild(boardFrame);
-    if (previousCell && !this.#review)
+    if (previousCell && interactive)
       grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
 
     // 5. Bottom Komadai
     root.appendChild(
-      this.#renderKomadai(
-        bottomColor,
-        !this.#review && !this.#solvedOutcome && this.#pos.color === bottomColor,
-        lang,
-      ),
+      this.#renderKomadai(bottomColor, interactive && this.#pos.color === bottomColor, lang),
     );
     if (this.#review) return;
 

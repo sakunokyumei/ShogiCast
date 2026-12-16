@@ -308,6 +308,8 @@
     @media (max-width: 520px) {
       main { padding-inline: 8px; }
       .topbar { padding: 12px; }
+      .mode-tabs { padding-inline: 8px; }
+      .mode-tab { font-size: .8rem; padding: 6px 11px; }
       .pill-btn { font-size: .72rem; padding-inline: 8px; }
       .two-col { grid-template-columns: minmax(0,1fr); }
     }
@@ -343,7 +345,25 @@
     #review-list button { font:inherit; color:inherit; background:transparent; border:1px solid transparent; border-radius:7px; text-align:left; cursor:pointer; padding:7px; font-size:.82rem; }
     #review-list button[aria-current=true] { background:#126353; color:white; }
     #review-list button:hover { border-color:var(--page-accent); }
-    body.reviewing :is(.samples-box,#creator-studio,#toggle-lang-btn) { display:none; }
+    body[data-mode="play"] :is(.samples-box,#creator-studio,#toggle-lang-btn) { display:none; }
+    body[data-mode="review"] :is(#play-panel,.samples-box,#toggle-lang-btn) { display:none; }
+    body[data-mode="card"] :is(#play-panel) { display:none; }
+    body.reviewing :is(#play-panel,.samples-box,#creator-studio,#toggle-lang-btn) { display:none; }
+    .mode-tabs { max-width:1120px; margin:0 auto 12px; padding:0 16px; display:flex; flex-wrap:wrap; gap:8px; }
+    .mode-tab { font:inherit; font-size:.86rem; font-weight:700; padding:7px 14px; border-radius:999px; border:1px solid var(--page-border); background:var(--surface-bg); color:var(--page-fg); cursor:pointer; }
+    .mode-tab[aria-selected="true"] { background:#126353; color:#fff; border-color:#126353; }
+    .play-panel { display:grid; gap:12px; }
+    .play-panel button:disabled { opacity:.45; cursor:default; }
+    .play-status-box { background:var(--page-bg); border-radius:10px; padding:10px 12px; display:grid; gap:3px; }
+    #play-status { font-weight:700; font-size:.92rem; }
+    #play-eval { font-size:.78rem; color:var(--page-muted); overflow-wrap:anywhere; }
+    .play-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .play-controls label { margin:0; display:inline-flex; align-items:center; gap:4px; font-size:.78rem; }
+    .play-controls select { width:auto; max-width:100%; padding:5px 8px; font-size:.8rem; }
+    #play-moves { max-height:150px; overflow:auto; background:var(--page-bg); border-radius:10px; padding:10px; display:flex; flex-wrap:wrap; gap:6px 10px; font-size:.8rem; }
+    .play-move-item { padding:2px 6px; border-radius:5px; }
+    .play-move-item[data-current="true"] { background:#126353; color:#fff; font-weight:700; }
+    .play-moves-empty { color:var(--page-muted); font-size:.8rem; }
     @media (min-width:900px) { .review { grid-column:2; } }
     @media (max-width:899px) {
       .review { padding:12px; gap:8px; }
@@ -368,7 +388,7 @@
     #voice-credit { text-align:center; font-size:.78rem; color:var(--page-muted); margin:0 12px 12px; overflow-wrap:anywhere; }
   </style>
 </head>
-<body>
+<body data-mode="play">
   <header class="topbar">
     <div class="brand">
       <span class="brand-tag">将棋</span>
@@ -382,6 +402,11 @@
     </div>
   </header>
   <p id="voice-credit" hidden></p>
+  <nav class="mode-tabs" role="tablist" aria-label="モード切替">
+    <button type="button" id="tab-play" class="mode-tab" role="tab" aria-selected="true" data-mode="play">対局する</button>
+    <button type="button" id="tab-review" class="mode-tab" role="tab" aria-selected="false" data-mode="review">棋譜を解説</button>
+    <button type="button" id="tab-card" class="mode-tab" role="tab" aria-selected="false" data-mode="card">練習問題・カード</button>
+  </nav>
   <dialog id="voice-dialog" aria-labelledby="voice-heading">
     <div class="review-head">
       <h2 class="section-title" id="voice-heading">実況の声</h2>
@@ -435,9 +460,45 @@
   <main>
     <div id="status-toast" class="toast" hidden role="status"></div>
 
-    <!-- 1. Live Interactive Broadcast Card -->
-    <section class="viewer" aria-label="対話型次の一手カード">
+    <!-- 1. Live Interactive Broadcast Card / Board -->
+    <section class="viewer" aria-label="将棋盤">
       <shogi-cast id="main-card-player" creator-url="./"></shogi-cast>
+    </section>
+
+    <section id="play-panel" class="studio-box play-panel" aria-label="対局">
+      <div class="review-head">
+        <h2 class="section-title" style="margin:0;">対局する（平手）</h2>
+        <button type="button" class="action-btn" id="play-new">新しく対局</button>
+      </div>
+      <div class="play-status-box">
+        <span id="play-status" role="status" aria-live="polite">0手完了 · あなたの番（▲先手）</span>
+        <small id="play-eval">対戦相手: 内蔵AI</small>
+      </div>
+      <div class="play-controls">
+        <label>対戦<select id="play-opponent" aria-label="対戦方式">
+          <option value="ai" selected>AIと対局</option>
+          <option value="pvp">2人で指す（交互）</option>
+        </select></label>
+        <label>手番<select id="play-side" aria-label="あなたの手番">
+          <option value="black" selected>▲先手</option>
+          <option value="white">△後手</option>
+        </select></label>
+        <label>強さ<select id="play-level" aria-label="AIの強さ">
+          <option value="entry">はや指し</option>
+          <option value="easy" selected>ふつう (0.5秒)</option>
+          <option value="medium">しっかり (1.5秒)</option>
+          <option value="hard">じっくり (3秒)</option>
+        </select></label>
+        <button type="button" class="pill-btn" id="play-open-models">ローカルモデル</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="action-btn" id="play-undo" disabled>待った</button>
+        <button type="button" class="action-btn" id="play-flip">反転</button>
+        <button type="button" class="action-btn" id="play-resign">投了</button>
+        <button type="button" class="action-btn" id="play-copy-usi" disabled>USIコピー</button>
+      </div>
+      <button type="button" class="action-btn primary" id="play-review" disabled>この対局を感想戦（一局解説）する</button>
+      <div id="play-moves" aria-label="対局の指し手"></div>
     </section>
 
     <section id="review" class="review" hidden aria-label="一局解説">

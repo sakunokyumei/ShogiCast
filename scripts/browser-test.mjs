@@ -18,6 +18,30 @@ try {
     console.error(e);
   });
   await page.goto(url);
+  // 0. Verify default Hirate Play Mode works immediately on open
+  assert.equal(await page.getAttribute('#tab-play', 'aria-selected'), 'true');
+  assert.equal(await page.locator('.sq').count(), 81);
+  await page.click('.sq[aria-label="7七"]');
+  await page.click('.sq[aria-label="7六"][data-legal]');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#play-moves .play-move-item').length >= 2,
+  );
+  await page.click('#play-undo');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#play-moves .play-move-item').length === 0,
+  );
+  await page.click('.sq[aria-label="7七"]');
+  await page.click('.sq[aria-label="7六"][data-legal]');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#play-moves .play-move-item').length >= 2,
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.click('#play-review');
+  await page.getByText('AI解析 2 / 2', { exact: true }).waitFor();
+  await page.click('#tab-card');
+
   const card = () => page.locator('#main-card-player').evaluate((el) => el.cardData);
   const ready = () =>
     page.waitForFunction(() => document.querySelector('#share-url-input').value.includes('#c='));
@@ -133,6 +157,7 @@ try {
   await ready();
   assert.deepEqual(await card(), edited);
   await page.goto(new URL('../shogi-cast.html', import.meta.url).href);
+  await page.click('#tab-review');
   await page.click('#load-sample-kif-btn');
   await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
   await page.click('#review-end');

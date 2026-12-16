@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **平手初期局面スタート＆普通に対局できる「対局モード」（`src/play-state.ts` / `src/play.ts` / `src/element.ts`）**：
+  - 共有カード URL（`#c=` / `?c=`）以外の通常起動時は、練習問題の固定局面ではなく **平手の初期局面** からそのまま指せるように変更。
+  - ヘッダー下に **「対局する / 棋譜を解説 / 練習問題・カード」** の 3 モード切替タブを追加（`docs/index.html`・`src/app.ts`）。
+  - AI 対局（強さ 4 段階・先後選択）・接続中のローカル思考モデル（`shogicast/v1`）との対局・2 人交互の自由対局、待った・反転・投了・USI コピー・詰み／千日手（同一局面4回）判定を実装。
+  - **「この対局を感想戦（一局解説）する」** ボタンから、今指した対局を 1 クリックでそのまま一局解説（形勢グラフ・AI 実況・ハイライト・カード切り出し）へ移行可能に。
+- **テスト・SDK**：
+  - 純粋対局状態マシン `src/play-state.ts` を `src/index.ts` から公開し、ユニットテスト `tests/play.test.ts` および `scripts/browser-test.mjs` / `scripts/model-browser-test.mjs` への実機テストを追加。
+
+### Changed
+- `startWorker()` を共有ヘルパー `src/worker-loader.ts` へ抽出し、一局解説と対局 AI で共通利用するよう整理（`docs/app.min.js`: 71.3 KiB / `dist/embed.min.js`: 63.8 KiB gzipped）。
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

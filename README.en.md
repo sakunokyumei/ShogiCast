@@ -10,7 +10,7 @@
 
 | Goal | How to run |
 | --- | --- |
-| Try immediately with zero install | Open the [Live Web App](https://sakunokyumei.github.io/ShogiCast/) (or offline standalone [shogi-cast.html](./shogi-cast.html)) |
+| Play a full game or review a record | Open the [Live Web App](https://sakunokyumei.github.io/ShogiCast/) (starts on a standard Hirate board vs AI / Local Model / 2P with 1-click post-game review; offline standalone: [shogi-cast.html](./shogi-cast.html)) |
 | Listen to local dual-speaker AI voices | Extract the source ZIP and run `NaturalVoice.cmd` / `VOICEVOX.cmd` (Windows) or `npm run studio:natural` / `npm run studio:voicevox` (macOS / Linux / Windows) |
 | Connect external engines / Ollama | Run `ModelServer.cmd` (Windows) or `npm run model:server` (or a custom `shogicast/v1` server) and connect via **ローカルモデル** ([Protocol Spec](./docs/PROTOCOL.md)) |
 | Batch-analyse multiple game records | Use the CLI: `shogi-cast game1.kif game2.csa > commentary.txt` |

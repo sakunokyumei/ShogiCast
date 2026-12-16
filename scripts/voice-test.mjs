@@ -36,6 +36,7 @@ try {
   await page.reload();
   await page.locator('#voice-credit').waitFor({ timeout: 6000 });
   assert.match(await page.innerText('#voice-credit'), /青山龍星/);
+  await page.click('#tab-review');
   await page.click('#load-sample-kif-btn');
   await page.click('#review-listen');
   await page.getByText('この手だけ聴く', { exact: true }).waitFor({ timeout: 45000 });
