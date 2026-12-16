@@ -12,7 +12,9 @@ declare const __REVIEW_WORKER__: string;
 const workerSource = __REVIEW_WORKER__;
 
 function startWorker() {
-  const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+  const url = URL.createObjectURL(
+    new Blob([workerSource], { type: 'text/javascript;charset=utf-8' }),
+  );
   try {
     return new Worker(url);
   } finally {

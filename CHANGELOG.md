@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-16
+
+### Fixed
+- **将棋かな変換の抜け漏れ修正（`src/pronunciation.ts`）**：`銀左成` などの方向修飾語に続く単独 `成`（`なり`）が未変換のまま残る不具合を修正。
+- **音声読み上げの接続耐性・初期取得安定化（`src/audio.ts`）**：
+  - ローカル音声（Supertonic 3 / VOICEVOX）の合成・デコード失敗時に `AbortSignal` 対応の 150ms 待機を挟んで 1 回自動リトライ（再生停止タイマーと非干渉）するよう改善。
+  - OS 内蔵音声の初回ロード時に `voiceschanged` を最大 400ms 待機し、無音・話者揺らぎを防止。
+- **NaturalVoice（Supertonic 3）の品質安定化（`scripts/natural/engine.mjs`）**：FNV-1a + Mulberry32 による決定論的乱数生成（`Math.log(0)` ガード付き）へ移行し、同一台詞・話者での声質・滑舌のばらつきを解消。
+
+### Changed
+- **将棋解説用語・抑揚整形の拡充（`src/pronunciation.ts` / `src/voicevox.ts` / `src/audio.ts`）**：
+  - `角交換`・`王手飛車`・`持ち駒`・`金矢倉`・`舟囲い`・`端歩`・`詰み筋`・`〇筋`・文脈付き駒名かな変換を追加。
+  - 共通抑揚整形 `smoothSpokenProsody` を導入し、座標・`どう`・駒名間のぶつ切り読点を結合して OS 音声・Kokoro・VOICEVOX へ適用（`N手目` 最適化は `voicevox.ts` / `scripts/natural/engine.mjs` 側へ分離し、`speechText` の表記互換性を維持）。
+- **ビルドサイズ最適化（`src/pronunciation.ts` / `scripts/build.mjs` / `src/review.ts`）**：辞書・正規表現のテーブル圧縮に加え、esbuild の `charset: 'utf8'` 出力と `COMPONENT_STYLES` CSS ミニファイを導入（`dist/embed.min.js`: 168.0 KiB raw / **59.9 KiB gzipped**、`docs/app.min.js`: 226.1 KiB raw / **79.6 KiB gzipped**）。
+
+### Tests
+- `tests/pronunciation.test.ts` を追加（`成` 変換・将棋用語・`〇筋`・`smoothSpokenProsody`・`voiceText` を検証、全 7 ファイル 39 テスト通過）。
+
 ## [1.0.1] - 2026-12-16
 
 ### Performance
@@ -64,5 +82,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
 - Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
 
+[1.0.2]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/sakunokyumei/ShogiCast/releases/tag/v1.0.0

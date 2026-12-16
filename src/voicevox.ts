@@ -1,3 +1,4 @@
+import { smoothSpokenProsody } from './pronunciation';
 import type { DialogueLine } from './types';
 
 const endpoint = 'http://127.0.0.1:50021';
@@ -34,11 +35,12 @@ export async function speakers(): Promise<Speaker[]> {
 
 // Keep related words together for the Japanese accent model.
 export function voiceText(line: DialogueLine) {
-  return (line.speechText || line.text)
-    .replace(/(先手|後手)、([いちにーさんよごろくなはきゅう]+)、/g, '$1、$2')
+  return smoothSpokenProsody(line.speechText || line.text)
+    .replace(/(?<![0-9０-９])[1１]手目/g, 'いってめ')
+    .replace(/(?<![0-9０-９])(?:10|１０)手目/g, 'じゅってめ')
+    .replace(/(?<=[0-9０-９])手目/g, 'てめ')
     .replace(/いやあ、/g, 'いやぁ、')
-    .replace(/っ。\s*/g, 'っ、')
-    .replace(/……/g, '、');
+    .replace(/っ。\s*/g, 'っ、');
 }
 
 export async function synthesize(line: DialogueLine, id: number, signal: AbortSignal) {

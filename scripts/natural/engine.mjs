@@ -10,6 +10,26 @@ const float = (data, shape) => new Tensor('float32', Float32Array.from(data), sh
 const mask = (n) => float(new Float32Array(n).fill(1), [1, 1, n]);
 const scalar = (n) => float([n], [1]);
 
+// Deterministic PRNG seeded by utterance text/voice so the same line always sounds consistent.
+function hashSeed(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 1;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function voice(name) {
   const { style_dp, style_ttl } = require('./' + name + '.json');
   const unpack = (x) => float(x.data.flat(Infinity), x.dims);
@@ -74,10 +94,21 @@ export async function loadEngine() {
       .replace(/後手/g, 'ごて')
       .replace(/飛車/g, 'ひしゃ')
       .replace(/この手/g, 'このて')
-      .replace(/^1手目/, 'いってめ')
-      .replace(/手目/g, 'てめ')
-      .replace(/角を/g, 'かくを')
+      .replace(/(?<![0-9０-９])[1１]手目/g, 'いってめ')
+      .replace(/(?<![0-9０-９])(?:10|１０)手目/g, 'じゅってめ')
+      .replace(/(?<=[0-9０-９])手目/g, 'てめ')
+      .replace(/持ち駒|持駒/g, 'もちごま')
+      .replace(/王手/g, 'おうて')
+      .replace(/詰み/g, 'つみ')
+      .replace(/角(?=を|が|は|に|の|で|も|、|。)/g, 'かく')
+      .replace(/玉(?=を|が|は|に|の|で|も|、|。)/g, 'ぎょく')
+      .replace(/歩(?=を|が|は|に|の|で|も|、|。)/g, 'ふ')
+      .replace(/金(?=を|が|は|に|の|で|も|、|。)/g, 'きん')
+      .replace(/銀(?=を|が|は|に|の|で|も|、|。)/g, 'ぎん')
+      .replace(/(せんて|ごて)、([いちにーさんよごろくなはきゅう]+)、(どう)、/g, '$1、$2$3')
+      .replace(/(せんて|ごて)、(どう)、/g, '$1、$2')
       .replace(/(せんて|ごて)、([いちにーさんよごろくなはきゅう]+)、/g, '$1、$2')
+      .replace(/……|…/g, '、')
       .replace(/^(ふふっ|ははっ|あははっ)[。！]\s*/, '$1、')
       .replace(/[<>]/g, '')
       .normalize('NFKD');
@@ -91,10 +122,12 @@ export async function loadEngine() {
     const length = Math.floor(seconds * rate);
     const n = Math.ceil(length / (ae.base_chunk_size * ttl.chunk_compress_factor));
     const channels = ttl.latent_dim * ttl.chunk_compress_factor;
-    const noise = Float32Array.from(
-      { length: channels * n },
-      () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()),
-    );
+    const rng = mulberry32(hashSeed(`${voice}|${delivery ?? ''}|${clean}`));
+    const noise = Float32Array.from({ length: channels * n }, () => {
+      const u1 = Math.max(1e-7, 1 - rng());
+      const u2 = rng();
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    });
     let latent = float(noise, [1, channels, n]);
     const { text_emb } = await encoder.run({ ...input, style_ttl });
     const steps = 8;

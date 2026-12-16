@@ -70,6 +70,7 @@ src/voicevox.ts
 tests/core.test.ts
 tests/deep.test.ts
 tests/programme.test.ts
+tests/pronunciation.test.ts
 tests/review.test.ts
 tests/studio-dialogue.test.ts
 tests/transcript.test.ts

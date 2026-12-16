@@ -30,12 +30,30 @@ function declarations(sourceDir, targetDir) {
 declarations('dist', 'dist');
 declarations('node_modules/tsshogi/dist/cjs', 'dist/tsshogi');
 
+const minifyCssPlugin = {
+  name: 'minify-component-styles',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]element\.ts$/ }, async (args) => {
+      const src = readFileSync(args.path, 'utf8');
+      const m = /const COMPONENT_STYLES = `([\s\S]*?)`;/.exec(src);
+      if (!m) return null;
+      const min = (await esbuild.transform(m[1], { loader: 'css', minify: true })).code.trim();
+      return {
+        contents: src.replace(m[0], `const COMPONENT_STYLES = ${JSON.stringify(min)};`),
+        loader: 'ts',
+      };
+    });
+  },
+};
+
 // 1. Standalone Web Component & Core SDK for npm / jsDelivr CDN (<shogi-cast>)
 const embedBuild = await esbuild.build({
   entryPoints: ['src/index.ts'],
   outfile: 'dist/embed.min.js',
   bundle: true,
   minify: true,
+  charset: 'utf8',
+  plugins: [minifyCssPlugin],
   metafile: true,
   format: 'esm',
   target: ['es2022'],
@@ -46,6 +64,7 @@ const worker = await esbuild.build({
   entryPoints: ['src/review-worker.ts'],
   bundle: true,
   minify: true,
+  charset: 'utf8',
   write: false,
   format: 'iife',
   target: ['es2022'],
@@ -56,6 +75,8 @@ const appBuild = await esbuild.build({
   outfile: 'docs/app.min.js',
   bundle: true,
   minify: true,
+  charset: 'utf8',
+  plugins: [minifyCssPlugin],
   metafile: true,
   format: 'esm',
   target: ['es2022'],

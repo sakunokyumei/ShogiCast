@@ -1,3 +1,4 @@
+import { smoothSpokenProsody } from './pronunciation';
 import type { DialogueLine, Language } from './types';
 import { type Pair, synthesize } from './voicevox';
 
@@ -48,6 +49,25 @@ export class ShogiBroadcastAudio {
     });
     if (!response.ok) throw Error('Supertonic ' + response.status);
     return response.arrayBuffer();
+  }
+
+  async #renderWithRetry(line: DialogueLine, id: number, signal: AbortSignal) {
+    try {
+      return await this.#render(line, id, signal);
+    } catch {
+      if (signal.aborted) return null;
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', done);
+          resolve();
+        };
+        const timer = window.setTimeout(done, 150);
+        signal.addEventListener('abort', done, { once: true });
+      });
+      if (signal.aborted) return null;
+      return this.#render(line, id, signal).catch(() => null);
+    }
   }
 
   prepareNext(line: DialogueLine) {
@@ -279,6 +299,20 @@ export class ShogiBroadcastAudio {
     return (this.#tier !== 'os-neural' && lang === 'ja') || !!this.#pickOsVoices(lang).commentator;
   }
 
+  #waitForOsVoices(): Promise<void> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return Promise.resolve();
+    if (window.speechSynthesis.getVoices().length > 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        window.speechSynthesis.removeEventListener?.('voiceschanged', done);
+        resolve();
+      };
+      const timer = window.setTimeout(done, 400);
+      window.speechSynthesis.addEventListener?.('voiceschanged', done, { once: true });
+    });
+  }
+
   #pickOsVoices(lang: Language): {
     commentator: SpeechSynthesisVoice | null;
     listener: SpeechSynthesisVoice | null;
@@ -377,8 +411,8 @@ export class ShogiBroadcastAudio {
               .catch(() => null);
           }
           this.clearNext();
-          return this.#render(l, id, controller.signal)
-            .then((data) => ctx.decodeAudioData(data))
+          return this.#renderWithRetry(l, id, controller.signal)
+            .then((data) => (data ? ctx.decodeAudioData(data) : null))
             .catch(() => null);
         };
         let pending = localStudio ? prepare(0) : undefined;
@@ -398,9 +432,11 @@ export class ShogiBroadcastAudio {
               // Limit speculative synthesis to the next line of the current dialogue.
               if (i + 1 < parts.length) pending = prepare(i + 1);
             } else {
-              const audioObj = await this.#kokoroInstance.generate(line.speechText ?? line.text, {
-                voice: voiceId,
-              });
+              const rawText = line.speechText ?? line.text;
+              const audioObj = await this.#kokoroInstance.generate(
+                lang === 'ja' ? smoothSpokenProsody(rawText) : rawText,
+                { voice: voiceId },
+              );
               const samples: Float32Array = audioObj.audio;
               buf = ctx.createBuffer(1, samples.length, audioObj.sampling_rate || 24000);
               buf.getChannelData(0).set(samples);
@@ -436,6 +472,9 @@ export class ShogiBroadcastAudio {
     // Tier 1: Instant 0MB OS Neural TTS with dual-persona pitch/rate separation
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
+    await this.#waitForOsVoices();
+    if (this.#speakingId !== sessionId) return;
+
     const { commentator, listener } = this.#pickOsVoices(lang);
     if (!commentator || !listener) {
       onLineChange?.(-1);
@@ -449,7 +488,8 @@ export class ShogiBroadcastAudio {
       if (line.pauseMs) await this.#pause(line.pauseMs);
       if (this.#speakingId !== sessionId) return;
       onLineChange?.(index);
-      const textToRead = line.speechText ?? line.text;
+      const rawText = line.speechText ?? line.text;
+      const textToRead = lang === 'ja' ? smoothSpokenProsody(rawText) : rawText;
 
       await new Promise<void>((resolve) => {
         const utter = new SpeechSynthesisUtterance(textToRead);
