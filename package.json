@@ -95,7 +95,7 @@
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.0",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "bin": {
     "shogi-cast": "scripts/cli.mjs"
