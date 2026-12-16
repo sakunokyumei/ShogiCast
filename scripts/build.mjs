@@ -59,19 +59,50 @@ const embedBuild = await esbuild.build({
   target: ['es2022'],
 });
 
+const workerTsshogiPlugin = {
+  name: 'worker-tsshogi-slim',
+  setup(build) {
+    build.onResolve({ filter: /^tsshogi$/ }, () => ({
+      path: 'tsshogi-worker-slim',
+      namespace: 'worker-tsshogi',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'worker-tsshogi' }, () => ({
+      resolveDir: process.cwd(),
+      contents: [
+        'color',
+        'direction',
+        'piece',
+        'square',
+        'move',
+        'board',
+        'hand',
+        'position',
+        'text',
+      ]
+        .map((m) => `export * from './node_modules/tsshogi/dist/esm/${m}.mjs';`)
+        .join('\n'),
+      loader: 'js',
+    }));
+  },
+};
+
 // 2. Full Zero-Backend Studio + Viewer bundle for GitHub Pages / Cloudflare Pages
 const worker = await esbuild.build({
   entryPoints: ['src/review-worker.ts'],
   bundle: true,
   minify: true,
   charset: 'utf8',
+  plugins: [workerTsshogiPlugin],
   write: false,
   format: 'iife',
   target: ['es2022'],
 });
+const workerText = worker.outputFiles[0].text;
+writeFileSync('docs/review-worker.js', workerText);
+
 const appBuild = await esbuild.build({
   entryPoints: ['src/app.ts'],
-  define: { __REVIEW_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
+  define: { __REVIEW_WORKER__: '""' },
   outfile: 'docs/app.min.js',
   bundle: true,
   minify: true,
@@ -83,12 +114,14 @@ const appBuild = await esbuild.build({
 });
 
 copyFileSync('dist/embed.min.js', 'docs/embed.min.js');
+const standaloneWorkerScript = `window.__SC_WORKER__=${JSON.stringify(workerText).replace(/<\/script/gi, '<\\/script')};`;
 const standalone = readFileSync('docs/index.html', 'utf8')
   .replace('<link rel="manifest" href="./manifest.webmanifest">', '')
   .replace(
     '<script type="module" src="./app.min.js"></script>',
     () =>
       '<script type="module">' +
+      standaloneWorkerScript +
       readFileSync('docs/app.min.js', 'utf8').replace(/<\/script/gi, '<\\/script') +
       '</script>',
   )
@@ -107,7 +140,13 @@ for (const dir of ['docs', 'dist']) {
   copyFileSync('LICENSE', dir + '/LICENSE.txt');
 }
 const hash = createHash('sha256');
-for (const name of ['index.html', 'app.min.js', 'manifest.webmanifest', 'sw.template.js']) {
+for (const name of [
+  'index.html',
+  'app.min.js',
+  'review-worker.js',
+  'manifest.webmanifest',
+  'sw.template.js',
+]) {
   hash.update(readFileSync(name === 'sw.template.js' ? 'scripts/' + name : 'docs/' + name));
 }
 writeFileSync(
@@ -119,6 +158,11 @@ writeFileSync(
 );
 
 const BUDGET_BYTES = 80 * 1024;
+const workerRaw = readFileSync('docs/review-worker.js');
+const workerGz = gzipSync(workerRaw);
+console.log(
+  `docs/review-worker.js: ${(workerRaw.byteLength / 1024).toFixed(1)} KiB raw / ${(workerGz.byteLength / 1024).toFixed(1)} KiB gzipped`,
+);
 for (const [file, result] of [
   ['dist/embed.min.js', embedBuild],
   ['docs/app.min.js', appBuild],

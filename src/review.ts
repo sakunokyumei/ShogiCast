@@ -4,17 +4,20 @@ import { describeGame, type Frame, judgement } from './broadcast';
 import type { DeepResult } from './deep-search';
 import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
+import { type ModelHub, remoteAnalyze, remoteCommentary, remoteDeepSearch } from './model-client';
 import { studioDialogue, type Tone } from './studio-dialogue';
 import { transcript } from './transcript';
-import type { PersonaId, SanitizedGameTimeline } from './types';
+import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
 
 declare const __REVIEW_WORKER__: string;
 const workerSource = __REVIEW_WORKER__;
 
 function startWorker() {
-  const url = URL.createObjectURL(
-    new Blob([workerSource], { type: 'text/javascript;charset=utf-8' }),
-  );
+  const inline = (globalThis as { __SC_WORKER__?: string }).__SC_WORKER__ || workerSource;
+  if (!inline) {
+    return new Worker(new URL('./review-worker.js', import.meta.url));
+  }
+  const url = URL.createObjectURL(new Blob([inline], { type: 'text/javascript;charset=utf-8' }));
   try {
     return new Worker(url);
   } finally {
@@ -22,7 +25,11 @@ function startWorker() {
   }
 }
 
-export function createReview(player: ShogiCastElement, exit: (index?: number) => void) {
+export function createReview(
+  player: ShogiCastElement,
+  exit: (index?: number) => void,
+  hub?: ModelHub,
+) {
   const el = <T extends HTMLElement = HTMLElement>(id: string) =>
     document.getElementById('review-' + id) as T;
   const panel = document.getElementById('review')!;
@@ -53,6 +60,14 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
   let variation = 0;
   let actualVariation = false;
   let deepWorker: Worker | undefined;
+  let analyseAbort: AbortController | undefined;
+  let deepAbort: AbortController | undefined;
+  let commentaryAbort: AbortController | undefined;
+  let prefetchAbort: AbortController | undefined;
+  let activeEngineId = hub?.activeEngine;
+  const commentaryCache = new Map<string, DialogueLine[]>();
+  const isDeepRunning = () => Boolean(deepWorker || deepAbort);
+  const engineLabel = (id: string) => hub?.models.find((m) => m.id === id)?.name ?? id;
   let batch = false;
   const budget = el<HTMLSelectElement>('budget');
   const single = el<HTMLButtonElement>('deep'),
@@ -75,6 +90,8 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
   function endDeep(message = '') {
     deepWorker?.terminate();
     deepWorker = undefined;
+    deepAbort?.abort();
+    deepAbort = undefined;
     batch = false;
     cancel.hidden = true;
     budget.disabled = all.disabled = false;
@@ -82,11 +99,68 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
     info.textContent = message;
   }
 
+  function applyDeepResult(index: number, result: DeepResult) {
+    if ((deepAt(index)?.depth ?? 0) > result.depth) return;
+    scores[index] = result;
+    renderRow(index);
+    if (n === index + 1 && !playing) caption();
+    analysisText();
+  }
+
   function runDeep(every: boolean) {
-    if (!game || deepWorker || (!every && !n)) return;
+    if (!game || isDeepRunning() || (!every && !n)) return;
     show(n);
     const perMove = Number(budget.value);
     const total = frames.length;
+    const remoteModel = hub?.activeEngine;
+    if (remoteModel) {
+      const ctrl = (deepAbort = new AbortController());
+      const label = engineLabel(remoteModel);
+      batch = every;
+      cancel.hidden = false;
+      budget.disabled = single.disabled = all.disabled = true;
+      void (async () => {
+        let failed = 0;
+        const startIdx = every ? 0 : n - 1;
+        const endIdx = every ? total : startIdx + 1;
+        for (let index = startIdx; index < endIdx; index++) {
+          if (deepAbort !== ctrl || ctrl.signal.aborted) return;
+          const entry = game!.positions[index];
+          info.textContent =
+            (every ? '全手を深読み中　' + (index + 1) + ' / ' + total + '手' : '深読み中…') +
+            '（' +
+            label +
+            '）';
+          let received = false;
+          try {
+            const finalRes = await remoteDeepSearch(
+              hub!.endpoint,
+              remoteModel,
+              entry.sfen,
+              entry.nextActualMovesUsi[0],
+              perMove,
+              (result) => {
+                if (deepAbort !== ctrl || ctrl.signal.aborted) return;
+                received = true;
+                applyDeepResult(index, result);
+              },
+              ctrl.signal,
+            );
+            if (!received && finalRes && deepAbort === ctrl && !ctrl.signal.aborted) {
+              received = true;
+              applyDeepResult(index, finalRes);
+            }
+          } catch {
+            if (deepAbort !== ctrl || ctrl.signal.aborted) return;
+          }
+          if (!received) failed++;
+        }
+        if (deepAbort === ctrl && !ctrl.signal.aborted) {
+          endDeep(failed ? '深読み終了　未完了 ' + failed + '手' : '深読み完了（' + label + '）');
+        }
+      })();
+      return;
+    }
     try {
       const task = (deepWorker = startWorker());
       batch = every;
@@ -114,11 +188,7 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
         const { index, result } = data;
         if (result) {
           received = true;
-          if ((deepAt(index)?.depth ?? 0) > result.depth) return;
-          scores[index] = result;
-          renderRow(index);
-          if (n === index + 1 && !playing) caption();
-          analysisText();
+          applyDeepResult(index, result);
           return;
         }
         if (!received || data.result === null) failed++;
@@ -137,6 +207,10 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
 
   function stop(continuing = false) {
     if (!continuing) audio.clearNext();
+    commentaryAbort?.abort();
+    commentaryAbort = undefined;
+    prefetchAbort?.abort();
+    prefetchAbort = undefined;
     programme = undefined;
     digest.textContent = '▶ 見どころ再生';
     playing = false;
@@ -157,6 +231,10 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
     stop();
     worker?.terminate();
     worker = undefined;
+    analyseAbort?.abort();
+    analyseAbort = undefined;
+    commentaryCache.clear();
+    setCaptionStatus();
     panel.hidden = true;
     document.body.classList.remove('reviewing');
     if (wasOpen) player.cardData = player.cardData;
@@ -189,7 +267,7 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
   function analysisText() {
     const a = scores[n - 1];
     const deep = deepAt(n - 1);
-    single.disabled = !!deepWorker || !n;
+    single.disabled = isDeepRunning() || !n;
     el('depth').textContent = deep
       ? '深さ ' +
         deep.depth +
@@ -197,7 +275,8 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
         deep.nodes.toLocaleString('ja-JP') +
         '局面　' +
         (deep.elapsed / 1000).toFixed(2) +
-        '秒'
+        '秒' +
+        (hub?.activeEngine ? '　(' + engineLabel(hub.activeEngine) + ')' : '')
       : '';
     el('score').textContent = !a
       ? '形勢推移'
@@ -235,10 +314,19 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
     return studioDialogue(frames, scores, ply, style.value as PersonaId, tone.value as Tone);
   }
 
-  function caption() {
-    const lines = dialogue(n);
-    listen.disabled = !n;
-    scene.hidden = tone.value === 'calm';
+  function commentaryKey(ply: number, modelId: string) {
+    const a = scores[ply - 1];
+    return JSON.stringify([
+      modelId,
+      ply,
+      style.value,
+      tone.value,
+      a?.score ?? null,
+      a?.loss ?? null,
+    ]);
+  }
+
+  function renderLines(lines: DialogueLine[]) {
     const box = el('caption');
     box.replaceChildren();
     if (!n) box.textContent = '開始局面です。再生すると初手から解説します。';
@@ -251,6 +339,104 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
       box.append(p);
     }
     return lines;
+  }
+
+  function cachedOrBuiltinDialogue(ply: number) {
+    const modelId = hub?.activeCommentary;
+    if (modelId && ply > 0) {
+      const hit = commentaryCache.get(commentaryKey(ply, modelId));
+      if (hit) return hit;
+    }
+    return dialogue(ply);
+  }
+
+  function fetchCommentary(ply: number, signal?: AbortSignal): Promise<DialogueLine[] | null> {
+    const modelId = hub?.activeCommentary;
+    const f = frames[ply - 1];
+    const entry = game?.positions[ply - 1];
+    if (!modelId || !f || !entry || !game) return Promise.resolve(null);
+    const key = commentaryKey(ply, modelId);
+    const cached = commentaryCache.get(key);
+    if (cached) return Promise.resolve(cached);
+    const a = scores[ply - 1];
+    const recentMoves = frames.slice(Math.max(0, ply - 5), ply).map((x) => x.move);
+    return remoteCommentary(
+      hub!.endpoint,
+      modelId,
+      {
+        sfen: entry.sfen,
+        sfenAfter: game.positions[ply]?.sfen ?? f.sfenAfter,
+        ply,
+        move: f.move,
+        usi: f.usi,
+        persona: style.value as PersonaId,
+        tone: tone.value as Tone,
+        ...(f.theme ? { theme: f.theme } : {}),
+        recentMoves,
+        ...(a
+          ? {
+              evaluation: {
+                score: a.score,
+                loss: a.loss,
+                bestText: a.bestText,
+                reply: a.reply,
+                mate: a.mate,
+                missedMate: a.missedMate,
+                allowsMate: a.allowsMate,
+              },
+            }
+          : {}),
+      },
+      signal,
+    )
+      .then((lines) => {
+        commentaryCache.set(key, lines);
+        return lines;
+      })
+      .catch(() => null);
+  }
+
+  function setCaptionStatus(text = '') {
+    const status = el('caption-status');
+    status.textContent = text;
+    status.hidden = !text;
+  }
+
+  function loadRemoteCaption(ply: number) {
+    const modelId = hub?.activeCommentary;
+    if (!modelId || ply <= 0) {
+      setCaptionStatus();
+      return;
+    }
+    if (commentaryCache.has(commentaryKey(ply, modelId))) {
+      setCaptionStatus('✦ 解説モデル: ' + engineLabel(modelId));
+      return;
+    }
+    commentaryAbort?.abort();
+    const ctrl = (commentaryAbort = new AbortController());
+    const label = engineLabel(modelId);
+    setCaptionStatus('⏳ ' + label + ' が解説を作成中…');
+    void fetchCommentary(ply, ctrl.signal).then((lines) => {
+      if (commentaryAbort !== ctrl || n !== ply || playing || variation || panel.hidden) return;
+      if (lines) {
+        renderLines(lines);
+        setCaptionStatus('✦ 解説モデル: ' + label);
+      } else if (!ctrl.signal.aborted) {
+        setCaptionStatus('内蔵解説を表示中（' + label + ' から取得できませんでした）');
+      }
+    });
+  }
+
+  function caption() {
+    listen.disabled = !n;
+    scene.hidden = tone.value === 'calm';
+    const modelId = hub?.activeCommentary;
+    if (modelId && n > 0 && commentaryCache.has(commentaryKey(n, modelId))) {
+      setCaptionStatus('✦ 解説モデル: ' + engineLabel(modelId));
+    } else {
+      setCaptionStatus();
+    }
+    return renderLines(cachedOrBuiltinDialogue(n));
   }
 
   function important(i: number) {
@@ -272,7 +458,7 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
       f.end;
   }
 
-  function analyseAll() {
+  function runBuiltinAnalyseAll() {
     const fail = () => {
       worker?.terminate();
       worker = undefined;
@@ -313,6 +499,63 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
     }
   }
 
+  function analyseAll() {
+    worker?.terminate();
+    worker = undefined;
+    analyseAbort?.abort();
+    analyseAbort = undefined;
+    const remoteModel = hub?.activeEngine;
+    if (!remoteModel) {
+      runBuiltinAnalyseAll();
+      return;
+    }
+    const ctrl = (analyseAbort = new AbortController());
+    const label = engineLabel(remoteModel);
+    void (async () => {
+      let failed = 0;
+      for (let index = 0; index < frames.length; index++) {
+        if (analyseAbort !== ctrl || ctrl.signal.aborted || !game) return;
+        const entry = game.positions[index];
+        try {
+          const result = await remoteAnalyze(
+            hub!.endpoint,
+            remoteModel,
+            entry.sfen,
+            entry.nextActualMovesUsi[0],
+            ctrl.signal,
+          );
+          if (analyseAbort !== ctrl || ctrl.signal.aborted) return;
+          if (!deepAt(index)) scores[index] = result;
+        } catch {
+          if (analyseAbort !== ctrl || ctrl.signal.aborted) return;
+          if (index === 0) {
+            el('progress').textContent = 'ローカルモデル接続失敗、内蔵AIで解析中…';
+            runBuiltinAnalyseAll();
+            return;
+          }
+          failed++;
+        }
+        renderRow(index);
+        const done = index + 1;
+        el('progress').textContent =
+          'AI解析 (' +
+          label +
+          ') ' +
+          done +
+          ' / ' +
+          frames.length +
+          (failed ? '（失敗 ' + failed + '）' : '');
+        if (done === n && !playing && !variation) {
+          caption();
+          loadRemoteCaption(n);
+        }
+        if (!panel.hidden && (done === n || done % 4 === 0 || done === frames.length))
+          analysisText();
+      }
+      if (analyseAbort === ctrl) analyseAbort = undefined;
+    })();
+  }
+
   function show(ply: number, autoplay = false, once = false, reel?: number[]) {
     if (!game || panel.hidden) return;
     if (!batch && (ply !== n || autoplay)) endDeep();
@@ -343,10 +586,11 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
     list.scrollTop = row
       ? row.offsetTop - list.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2
       : 0;
-    const lines = caption();
+    let lines = caption();
     analysisText();
     if (!autoplay) {
       play.textContent = n === frames.length && n > 1 ? '↺ 最初から' : '▶ 再生';
+      loadRemoteCaption(n);
       return;
     }
     playing = true;
@@ -354,62 +598,87 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
     play.textContent = 'Ⅱ 一時停止';
     if (once) listen.textContent = '■ 読み上げ停止';
     const id = epoch;
-    const spoken = (once || voice.checked) && audio.hasVoice('ja');
-    if ((voice.checked || once) && !spoken) {
-      el('theme').textContent += '　端末の日本語音声がないため字幕で表示します。';
-      if (once) {
-        stop();
-        return;
-      }
-    }
-    if (voice.checked || once) audio.playKomaSnap(important(n - 1));
-    const started = performance.now();
-    const advance = () => {
-      if (id !== epoch) return;
-      clearTimeout(timer);
-      if (once || n >= frames.length) stop();
-      else show(next, true, false, reel);
-    };
-    const delay =
-      Math.max(
-        important(n - 1) ? 6400 : 3200,
-        lines.reduce((ms, line) => ms + line.text.length * 105, 0),
-      ) / Number(speed.value);
-    if (spoken) {
-      timer = window.setTimeout(
-        advance,
-        Math.max(18000, lines.map((l) => l.text).join('').length * 420) +
-          (audio.localStudio ? 25000 * lines.length : 0),
-      );
-      void audio
-        .speakDialogue(lines, 'ja', (idx) => {
+    const startPlayback = async () => {
+      if (hub?.activeCommentary && n > 0) {
+        const modelId = hub.activeCommentary;
+        const label = engineLabel(modelId);
+        const key = commentaryKey(n, modelId);
+        if (!commentaryCache.has(key)) {
+          const ctrl = (commentaryAbort = new AbortController());
+          setCaptionStatus('⏳ ' + label + ' が解説を作成中…');
+          const fetched = await fetchCommentary(n, ctrl.signal);
           if (id !== epoch) return;
-          if (audio.localStudio && !once && idx === lines.length - 1 && n < frames.length)
-            audio.prepareNext(dialogue(next)[0]);
-          el('caption')
-            .querySelectorAll('p')
-            .forEach((p, i) => (p.dataset.speaking = String(i === idx)));
-        })
-        .then(() => {
-          if (id !== epoch) return;
-          clearTimeout(timer);
-          timer = window.setTimeout(
-            advance,
-            once
-              ? 0
-              : Math.max(
-                  scores[n - 1]?.allowsMate ? 2000 : 300,
-                  delay - (performance.now() - started),
-                ),
-          );
-        })
-        .catch(() => {
-          if (id === epoch) {
-            clearTimeout(timer);
-            timer = window.setTimeout(advance, delay);
+          if (fetched) {
+            lines = renderLines(fetched);
+            setCaptionStatus('✦ 解説モデル: ' + label);
+          } else {
+            setCaptionStatus('内蔵解説を表示中（' + label + ' から取得できませんでした）');
           }
-        });
-    } else timer = window.setTimeout(advance, delay);
+        }
+        if (!once && next <= frames.length) {
+          prefetchAbort?.abort();
+          prefetchAbort = new AbortController();
+          void fetchCommentary(next, prefetchAbort.signal);
+        }
+      }
+      const spoken = (once || voice.checked) && audio.hasVoice('ja');
+      if ((voice.checked || once) && !spoken) {
+        el('theme').textContent += '　端末の日本語音声がないため字幕で表示します。';
+        if (once) {
+          stop();
+          return;
+        }
+      }
+      if (voice.checked || once) audio.playKomaSnap(important(n - 1));
+      const started = performance.now();
+      const advance = () => {
+        if (id !== epoch) return;
+        clearTimeout(timer);
+        if (once || n >= frames.length) stop();
+        else show(next, true, false, reel);
+      };
+      const delay =
+        Math.max(
+          important(n - 1) ? 6400 : 3200,
+          lines.reduce((ms, line) => ms + line.text.length * 105, 0),
+        ) / Number(speed.value);
+      if (spoken) {
+        timer = window.setTimeout(
+          advance,
+          Math.max(18000, lines.map((l) => l.text).join('').length * 420) +
+            (audio.localStudio ? 25000 * lines.length : 0),
+        );
+        void audio
+          .speakDialogue(lines, 'ja', (idx) => {
+            if (id !== epoch) return;
+            if (audio.localStudio && !once && idx === lines.length - 1 && n < frames.length)
+              audio.prepareNext(cachedOrBuiltinDialogue(next)[0]);
+            el('caption')
+              .querySelectorAll('p')
+              .forEach((p, i) => (p.dataset.speaking = String(i === idx)));
+          })
+          .then(() => {
+            if (id !== epoch) return;
+            clearTimeout(timer);
+            timer = window.setTimeout(
+              advance,
+              once
+                ? 0
+                : Math.max(
+                    scores[n - 1]?.allowsMate ? 2000 : 300,
+                    delay - (performance.now() - started),
+                  ),
+            );
+          })
+          .catch(() => {
+            if (id === epoch) {
+              clearTimeout(timer);
+              timer = window.setTimeout(advance, delay);
+            }
+          });
+      } else timer = window.setTimeout(advance, delay);
+    };
+    void startPlayback();
   }
 
   function open() {
@@ -432,7 +701,7 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
   function compare(actual: boolean) {
     const a = scores[n - 1];
     if (!game || !a) return;
-    if (deepWorker) endDeep('読み筋を確認するため深読みを停止しました。');
+    if (isDeepRunning()) endDeep('読み筋を確認するため深読みを停止しました。');
     if (actual !== actualVariation) {
       variation = 0;
       actualVariation = actual;
@@ -530,9 +799,28 @@ export function createReview(player: ShogiCastElement, exit: (index?: number) =>
   return {
     reset,
     pause: stop,
+    onModelsChanged() {
+      commentaryCache.clear();
+      const nextEngine = hub?.activeEngine;
+      const engineChanged = nextEngine !== activeEngineId;
+      activeEngineId = nextEngine;
+      if (!game || panel.hidden) return;
+      if (engineChanged) {
+        endDeep();
+        scores = [];
+        frames.forEach((_, i) => renderRow(i));
+        analysisText();
+        analyseAll();
+      }
+      if (!playing && !variation) {
+        caption();
+        loadRemoteCaption(n);
+      }
+    },
     load(t: SanitizedGameTimeline) {
       reset();
       if (!t.totalPlies) return;
+      activeEngineId = hub?.activeEngine;
       game = t;
       frames = describeGame(t);
       estimate();

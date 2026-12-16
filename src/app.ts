@@ -3,6 +3,8 @@ import { extractTokenFromPng, generateCartridgePng } from './cartridge-png';
 import { buildCardUrl, decodeCard, extractTokenFromUrl, sanitizePlainText } from './codec';
 import { PERSONAS } from './commentary';
 import { registerShogiCastElement, type ShogiCastElement } from './element';
+import { ModelHub } from './model-client';
+import { setupModels } from './model-settings';
 import { createReview } from './review';
 import { PRACTICE_GAMES, PUBLIC_DOMAIN_SAMPLES } from './samples';
 import { listLegalMoves, parseAndSanitizeGame, suggestAlternativeLine } from './sanitizer';
@@ -42,14 +44,19 @@ export function initStudioApp(): void {
   let original = activeCard;
   const localFile = location.protocol === 'file:';
   const details = document.querySelector<HTMLDetailsElement>('#edit-details');
-  const review = createReview(player, (index) => {
-    if (index !== undefined) {
-      if (titleInput) titleInput.value = index + 1 + '手目の次の一手';
-      if (noteInput) noteInput.value = '';
-      loadPlyIntoEditor(index);
-      player.scrollIntoView({ block: 'start' });
-    } else creatorSection?.scrollIntoView({ block: 'start' });
-  });
+  const modelHub = new ModelHub();
+  const review = createReview(
+    player,
+    (index) => {
+      if (index !== undefined) {
+        if (titleInput) titleInput.value = index + 1 + '手目の次の一手';
+        if (noteInput) noteInput.value = '';
+        loadPlyIntoEditor(index);
+        player.scrollIntoView({ block: 'start' });
+      } else creatorSection?.scrollIntoView({ block: 'start' });
+    },
+    modelHub,
+  );
   document.getElementById('preview-btn')?.addEventListener('click', () => player.scrollIntoView());
   if (localFile) {
     for (const field of [urlPreview, embedPreview]) {
@@ -142,7 +149,16 @@ export function initStudioApp(): void {
     intlBtn.setAttribute('aria-pressed', player.intlPieces ? 'true' : 'false');
   });
 
-  const voices = setupVoices(player.audioEngine, review.pause, showToast);
+  const voices = setupVoices(player.audioEngine, review.pause, showToast, {
+    openModels: () => modelsUi.open(),
+    onVoiceOverride: () => modelsUi.onExternalVoiceSelected(),
+  });
+  const modelsUi = setupModels(modelHub, player.audioEngine, {
+    pause: review.pause,
+    refreshVoices: voices.refresh,
+    onReviewChange: review.onModelsChanged,
+    notify: showToast,
+  });
   const kokoroBtn = document.getElementById('toggle-kokoro-btn');
   kokoroBtn?.addEventListener('click', async () => {
     if (player.audioEngine.tier === 'kokoro-ai') {
@@ -160,6 +176,7 @@ export function initStudioApp(): void {
       kokoroBtn.setAttribute('disabled', '');
       kokoroBtn.textContent = '⏳ AI音声準備中…';
       const ok = await player.audioEngine.enableKokoroStudioVoice((msg) => showToast(msg));
+      if (ok) modelsUi.onExternalVoiceSelected();
       voices.refresh();
       kokoroBtn.removeAttribute('disabled');
       kokoroBtn.setAttribute('aria-pressed', ok ? 'true' : 'false');
@@ -518,10 +535,14 @@ export function initStudioApp(): void {
   window.addEventListener('hashchange', hydrateFromLocation);
 
   void hydrateFromLocation();
-  if (
-    location.hostname === '127.0.0.1' &&
-    new URLSearchParams(location.search).get('voicevox') === '1'
-  ) {
+  const query = new URLSearchParams(location.search);
+  const modelServerParam = query.get('model-server');
+  if (modelServerParam) {
+    void modelsUi.connect(modelServerParam, true);
+  } else if (modelHub.shouldAutoConnect()) {
+    void modelsUi.connect(modelHub.endpoint, true);
+  }
+  if (location.hostname === '127.0.0.1' && query.get('voicevox') === '1') {
     void voices.connect();
   }
 }

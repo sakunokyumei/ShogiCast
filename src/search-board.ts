@@ -13,7 +13,7 @@ import {
   Square,
   unpromotedPieceType,
 } from 'tsshogi';
-import { PIECE_VALUE } from './sanitizer';
+import { PIECE_VALUE } from './moves';
 
 // Two sentinel ranks/files on each side let sliders and knights stop without edge cases.
 // Signed piece ids: positive = sente, negative = gote. Drop sources 1..7 are off-board.

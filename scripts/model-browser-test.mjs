@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium } from 'playwright-core';
+import { createModelServer } from './model-server.mjs';
+import { serve } from './serve.mjs';
+
+function makeSilentWav(samples = 800, sampleRate = 8000) {
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  return buf;
+}
+
+const counters = { analyzeAlpha: 0, analyzeBeta: 0, deep: 0, commentary: 0, tts: 0 };
+const appServer = serve(0);
+const engineOnlyServer = createModelServer({
+  port: 0,
+  models: [{ id: 'solo-engine', name: 'Solo Engine', capabilities: ['engine'] }],
+  analyze: ({ usi }) => ({ score: 10, best: usi, pv: [usi], loss: 0 }),
+});
+const fullModelServer = createModelServer({
+  port: 0,
+  models: [
+    { id: 'ext-alpha', name: 'External Alpha', capabilities: ['engine'] },
+    { id: 'ext-beta', name: 'External Beta', capabilities: ['engine'] },
+    { id: 'ext-llm', name: 'External LLM', capabilities: ['commentary'] },
+    {
+      id: 'ext-voice',
+      name: 'External Voice',
+      capabilities: ['tts'],
+      voices: [
+        { id: 'host', name: 'Host', role: 'listener' },
+        { id: 'pro', name: 'Pro', role: 'commentator' },
+      ],
+    },
+  ],
+  analyze: ({ model, usi }) => {
+    if (model === 'ext-beta') counters.analyzeBeta++;
+    else counters.analyzeAlpha++;
+    return { score: model === 'ext-beta' ? 140 : 85, best: usi, pv: [usi], loss: 0 };
+  },
+  deepSearch: async ({ usi }, emit) => {
+    counters.deep++;
+    emit({ depth: 4, nodes: 1200, elapsed: 15, score: 90, best: usi, pv: [usi] });
+    await new Promise((r) => setTimeout(r, 25));
+    emit({ depth: 7, nodes: 9400, elapsed: 45, score: 135, best: usi, pv: [usi] });
+  },
+  commentary: ({ ply, move }) => {
+    counters.commentary++;
+    return {
+      lines: [
+        { role: 'listener', text: `${ply}手目、${move}ですね。`, delivery: 'surprise' },
+        { role: 'commentator', text: '外部モデルからの実況解説です。', pauseMs: 40 },
+      ],
+    };
+  },
+  tts: () => {
+    counters.tts++;
+    return makeSilentWav();
+  },
+});
+
+await Promise.all([
+  once(appServer, 'listening'),
+  once(engineOnlyServer, 'listening'),
+  once(fullModelServer, 'listening'),
+]);
+const appUrl = `http://127.0.0.1:${appServer.address().port}/`;
+const soloUrl = `http://127.0.0.1:${engineOnlyServer.address().port}`;
+const fullUrl = `http://127.0.0.1:${fullModelServer.address().port}`;
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+
+  await page.goto(appUrl);
+
+  // 1. Voice dialog -> Model dialog navigation
+  await page.click('#voice-settings');
+  await page.click('#voice-open-models');
+  await page.locator('#model-dialog[open]').waitFor();
+
+  // 2. Enter-key submit connects to engine-only server; empty capabilities are disabled
+  await page.fill('#model-endpoint', soloUrl);
+  await page.press('#model-endpoint', 'Enter');
+  await page.waitForFunction(() =>
+    document.querySelector('#model-status')?.textContent?.includes('思考 1 / 解説 0 / 音声 0'),
+  );
+  assert.equal(await page.isDisabled('#model-engine'), false);
+  assert.equal(await page.isDisabled('#model-commentary'), true);
+  assert.equal(await page.isDisabled('#model-tts'), true);
+
+  // 3. Connect to full server, verify presets, and preview TTS inside #model-dialog
+  await page.fill('#model-endpoint', fullUrl);
+  await page.press('#model-endpoint', 'Enter');
+  await page.waitForFunction(() =>
+    document.querySelector('#model-status')?.textContent?.includes('思考 2 / 解説 1 / 音声 1'),
+  );
+  assert.equal(await page.isDisabled('#model-commentary'), false);
+  assert.equal(await page.isDisabled('#model-tts'), false);
+  assert.ok((await page.locator('#model-presets button').count()) >= 2);
+  await page.selectOption('#model-tts', 'ext-voice');
+  await page.click('#model-tts-preview');
+  await page.getByText('音声モデルを試聴', { exact: true }).waitFor();
+  assert.ok(counters.tts >= 2);
+  await page.click('#model-close');
+
+  // 4. Load sample KIF and check commentary status + inline #review-model-bar quick switching
+  await page.click('#load-sample-kif-btn');
+  await page.getByText('AI解析 (External Alpha) 36 / 36', { exact: true }).waitFor();
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#review-caption')
+        ?.textContent?.includes('外部モデルからの実況解説です。') &&
+      document.querySelector('#review-caption-status')?.textContent?.includes('External LLM'),
+  );
+
+  // Switch engine inline without opening #model-dialog
+  await page.selectOption('#review-engine-select', 'ext-beta');
+  await page.getByText('AI解析 (External Beta) 36 / 36', { exact: true }).waitFor();
+
+  // Switch commentary to built-in inline and verify status clears
+  await page.selectOption('#review-commentary-select', '');
+  assert.equal(await page.locator('#review-caption-status').isHidden(), true);
+
+  // Restore External LLM & test mobile layout overflow + deep search
+  await page.selectOption('#review-commentary-select', 'ext-llm');
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.click('#review-deep');
+  await page.getByText('深読み完了（External Beta）', { exact: true }).waitFor();
+  assert.match(await page.innerText('#review-depth'), /深さ 7手まで完了.*External Beta/);
+
+  assert.equal(counters.analyzeAlpha, 36);
+  assert.equal(counters.analyzeBeta, 36);
+  assert.equal(counters.deep, 1);
+  assert.ok(counters.commentary >= 2);
+  assert.deepEqual(errors, []);
+  console.log('PASS Chrome Model Hub E2E:', counters);
+} finally {
+  await browser.close();
+  appServer.close();
+  engineOnlyServer.close();
+  fullModelServer.close();
+}

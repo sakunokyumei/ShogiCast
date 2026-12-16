@@ -11,6 +11,7 @@ CHANGELOG.md
 CODE_OF_CONDUCT.md
 CONTRIBUTING.md
 LICENSE
+ModelServer.cmd
 NaturalVoice.cmd
 README.en.md
 README.md
@@ -18,10 +19,12 @@ SECURITY.md
 VOICEVOX.cmd
 biome.json
 docs/LICENSE.txt
+docs/PROTOCOL.md
 docs/app.min.js
 docs/embed.min.js
 docs/index.html
 docs/manifest.webmanifest
+docs/review-worker.js
 docs/sw.js
 docs/tsshogi-LICENSE.txt
 package-lock.json
@@ -29,6 +32,8 @@ package.json
 scripts/browser-test.mjs
 scripts/build.mjs
 scripts/cli.mjs
+scripts/model-browser-test.mjs
+scripts/model-server.mjs
 scripts/natural-test.mjs
 scripts/natural/checksums.txt
 scripts/natural/engine.mjs
@@ -55,6 +60,10 @@ src/deep-search.ts
 src/element.ts
 src/highlights.ts
 src/index.ts
+src/model-client.ts
+src/model-protocol.ts
+src/model-settings.ts
+src/moves.ts
 src/pronunciation.ts
 src/review-worker.ts
 src/review.ts
@@ -69,6 +78,7 @@ src/voice-settings.ts
 src/voicevox.ts
 tests/core.test.ts
 tests/deep.test.ts
+tests/model-protocol.test.ts
 tests/programme.test.ts
 tests/pronunciation.test.ts
 tests/review.test.ts

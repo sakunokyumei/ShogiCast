@@ -12,6 +12,7 @@
 | --- | --- |
 | ブラウザですぐ一局を解説 | [公開Webアプリ](https://sakunokyumei.github.io/ShogiCast/) を開く（オフライン単体版は [shogi-cast.html](./shogi-cast.html)） |
 | 二人のAI実況を聴く | ソースZIPを展開して Windows は `NaturalVoice.cmd`、macOS/Linux は `npm run studio:natural` を実行 |
+| 外部エンジン・Ollamaを繋ぐ | Windows は `ModelServer.cmd`（または `npm run model:server`）を起動し、画面上部の「ローカルモデル」から接続（[プロトコル仕様](./docs/PROTOCOL.md)） |
 | 複数の棋譜をまとめて読み込む | [CLIの使い方](#複数の棋譜をまとめて解析する) |
 | 自分のアプリで使う | [開発者向けAPI](#開発者向けapi) と [埋め込み](#埋め込み) |
 
@@ -119,6 +120,20 @@ node scripts/cli.mjs --digest --style class --tone calm --ms 250 game.csa
 - `--style` は tv、study、hot、class、`--tone` は live、calm、spicy を選びます。既定は tv と live です。
 - `--digest` は見どころだけを出力します。選定には全手の解析結果を使います。
 - `--ms` は一手ごとの深読み予算を0〜10000ミリ秒で指定します。0は標準解析です。深読みが一段階も完了しなければ標準解析を使用します。
+
+## ローカルモデルと繋ぐ（Ollama / 別リポジトリ互換）
+
+ShogiCast は「UI / インターフェース側」、思考エンジン・LLM解説・TTS音声を「モデル側」として分離接続できます。公開Webサイト（Chrome / Edge）またはローカル環境から画面右上の **「ローカルモデル」** を開き、`http://127.0.0.1:4175`（既定）へ接続します。Windows ではソース ZIP 展開後に [ModelServer.cmd](./ModelServer.cmd) でビルド不要で起動できます。
+
+```sh
+npm ci
+npm run build
+npm run model:server                                  # 思考モデルの起動
+npm run model:server -- --ollama-model qwen2.5:7b    # Ollama による掛け合い解説を追加
+npm run model:server -- --natural                    # Supertonic 3 音声を追加
+```
+
+別リポジトリから Node.js・Python・Rust・USI ラッパー等を繋ぐ場合は [ShogiCast Model Protocol v1 (docs/PROTOCOL.md)](./docs/PROTOCOL.md) を参照してください。接続に失敗した場合やモデルを「内蔵（デフォルト）」に戻した場合は即座にブラウザ内蔵機能へ切り替わります。
 
 ## 開発者向けAPI
 

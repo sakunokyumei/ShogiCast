@@ -2,7 +2,7 @@ import { smoothSpokenProsody } from './pronunciation';
 import type { DialogueLine, Language } from './types';
 import { type Pair, synthesize } from './voicevox';
 
-export type VoiceEngineTier = 'os-neural' | 'kokoro-ai' | 'voicevox' | 'natural';
+export type VoiceEngineTier = 'os-neural' | 'kokoro-ai' | 'voicevox' | 'natural' | 'local-model';
 
 /**
  * 3-Tier Audio Engine:
@@ -18,12 +18,17 @@ export class ShogiBroadcastAudio {
   #pair: Pair = { commentator: 11, listener: 14 };
   #request?: AbortController;
   #next?: { key: string; request: AbortController; data: Promise<ArrayBuffer | null> };
+  #externalTts?: (line: DialogueLine, signal: AbortSignal) => Promise<ArrayBuffer>;
+  #externalTtsLabel = '';
   clearNext() {
     this.#next?.request.abort();
     this.#next = undefined;
   }
   get localStudio() {
-    return this.#tier === 'voicevox' || this.#tier === 'natural';
+    return this.#tier === 'voicevox' || this.#tier === 'natural' || this.#tier === 'local-model';
+  }
+  get externalTtsLabel() {
+    return this.#externalTtsLabel;
   }
 
   useNatural() {
@@ -32,7 +37,19 @@ export class ShogiBroadcastAudio {
     this.#tier = 'natural';
   }
 
+  useExternalTts(
+    render: (line: DialogueLine, signal: AbortSignal) => Promise<ArrayBuffer>,
+    label: string,
+  ) {
+    this.clearNext();
+    this.stopSpeech();
+    this.#externalTts = render;
+    this.#externalTtsLabel = label;
+    this.#tier = 'local-model';
+  }
+
   async #render(line: DialogueLine, id: number, signal: AbortSignal) {
+    if (this.#tier === 'local-model' && this.#externalTts) return this.#externalTts(line, signal);
     if (this.#tier !== 'natural') return synthesize(line, id, signal);
     const response = await fetch('/natural.wav', {
       method: 'POST',
@@ -75,8 +92,9 @@ export class ShogiBroadcastAudio {
     if (!this.localStudio || this.#muted) return;
     const request = new AbortController();
     const id = line.role === 'listener' ? this.#pair.listener : this.#pair.commentator;
+    const cacheTag = this.#tier === 'local-model' ? this.#externalTtsLabel : id;
     this.#next = {
-      key: JSON.stringify([id, line]),
+      key: JSON.stringify([cacheTag, line]),
       request,
       data: this.#render(line, id, request.signal).catch(() => null),
     };
@@ -402,8 +420,9 @@ export class ShogiBroadcastAudio {
         const prepare = (i: number) => {
           const l = parts[i].line;
           const id = l.role === 'listener' ? this.#pair.listener : this.#pair.commentator;
+          const cacheTag = this.#tier === 'local-model' ? this.#externalTtsLabel : id;
           const next = this.#next;
-          if (i === 0 && next?.key === JSON.stringify([id, l])) {
+          if (i === 0 && next?.key === JSON.stringify([cacheTag, l])) {
             this.#next = undefined;
             controller.signal.addEventListener('abort', () => next.request.abort(), { once: true });
             return next.data

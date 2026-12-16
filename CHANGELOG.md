@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
+### Added
+- **ShogiCast Model Protocol v1（`shogicast/v1` / [docs/PROTOCOL.md](./docs/PROTOCOL.md)）**：
+  - UI（ShogiCast）とモデル実行側（別リポジトリの思考エンジン・ローカル LLM 解説・ローカル TTS 音声）を Ollama / LM Studio のように HTTP で分離接続できる標準プロトコルとクライアント（`src/model-protocol.ts`・`src/model-client.ts`）を追加。
+  - 最小出力（`{ score, best, pv }`）から `tsshogi` を使って日本語棋譜表記（`bestText`・`bestReply`・`reply`・`candidateText`・`actualText`）や詰みフラグを自動補完する `normalizeEngineResult` / `normalizeDeepResult`、および NDJSON / SSE / JSON の深読みストリーミングと `AbortController` 中断に対応。
+- **ローカルモデル接続 UI・UX（`docs/index.html` / `src/model-settings.ts` / `src/review.ts` / `src/voice-settings.ts` / `src/audio.ts`）**：
+  - ヘッダーの「ローカルモデル」ダイアログ（Enter 接続、接続履歴プリセット最大 5 件、未提供カテゴリの無効化明示、ダイアログ内音声試聴、「実況の声」との相互遷移・選択同期、環境別のエラー案内、`?model-server=` 接続パラメータ）を追加。
+  - 一局解説（`#review`）内にクリック即切替のモデルバー（`#review-model-bar`）と外部解説生成ステータスバッジ（`#review-caption-status`）を追加し、ローカル思考・解説モデルを切り替えながら即座に評価・掛け合いを更新可能に。
+- **リファレンスモデルハブ＆ランチャー（`scripts/model-server.mjs` / `ModelServer.cmd`）**：
+  - `npm run model:server` および Windows 用ワンクリック起動スクリプト `ModelServer.cmd`（`dist/embed.min.js` 不在時は `docs/embed.min.js` へ自動フォールバックしビルド不要で起動）を追加。`--ollama-model` で Ollama 解説連携、`--natural` で Supertonic 3 音声合成を提供。
+- **テスト・CI（`tests/model-protocol.test.ts` / `scripts/model-browser-test.mjs`）**：
+  - プロトコル契約・Host/Origin/CORS/PNA 検証・履歴管理のユニット/結合テストと、複数ローカルサーバー連携・UI 操作・モバイル表示を含む Chrome 実機 E2E テスト `npm run test:model-browser` を追加し GitHub Actions へ組み込み。
+
+### Changed
+- **Web Worker 静的分離によるバンドル容量改善（`scripts/build.mjs` / `src/review.ts` / `src/moves.ts` / `scripts/sw.template.js`）**：
+  - Web/PWA 版は解析ワーカーを `docs/review-worker.js`（13.9 KiB gzipped）へ分離して Service Worker キャッシュに乗せつつ、単体 HTML `shogi-cast.html` は `window.__SC_WORKER__` インライン埋め込みで従来どおりオフライン単体動作を維持（`docs/app.min.js` 68.9 KiB / `dist/embed.min.js` 63.2 KiB gzipped）。
+  - `src/sanitizer.ts` の lint warning 1 件を解消し、`biome check` の警告 0 を達成。
+
+### Security
+- ループバック限定（`http://127.0.0.1` / `localhost` / `[::1]`、認証情報なし）接続の強制、`Host` ヘッダー厳格検証、許可 `Origin` リスト + CORS / Private Network Access（`Access-Control-Allow-Private-Network: true`、`Origin: null` 既定拒否）、64 KiB リクエスト上限、`Ollama` 接続先のループバック検証を実装し [SECURITY.md](./SECURITY.md) を更新。
+
 ## [1.0.2] - 2026-12-16
 
 ### Fixed

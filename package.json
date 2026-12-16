@@ -1,6 +1,6 @@
 {
   "name": "shogi-cast",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "棋譜の全手解説、将棋実況、見どころ抽出、次の一手カードをローカルで使えるWeb ComponentとCLI",
   "author": "sakunokyumei",
   "license": "MIT",
@@ -45,6 +45,9 @@
     "dist/studio-dialogue.d.ts",
     "dist/highlights.d.ts",
     "dist/transcript.d.ts",
+    "dist/moves.d.ts",
+    "dist/model-protocol.d.ts",
+    "dist/model-client.d.ts",
     "dist/tsshogi/**/*.d.ts",
     "dist/*.txt",
     "dist/embed.min.js",
@@ -63,14 +66,16 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "serve": "node scripts/serve.mjs",
+    "model:server": "node scripts/model-server.mjs",
     "studio:natural": "node scripts/natural/server.mjs",
     "studio:voicevox": "node scripts/voice-studio.mjs",
     "test:browser": "node scripts/browser-test.mjs",
+    "test:model-browser": "node scripts/model-browser-test.mjs",
     "prepack": "npm run build",
     "review": "node scripts/cli.mjs",
     "test:package": "node scripts/package-test.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:package",
-    "release:local": "npm run check && npm run test:browser && python scripts/release.py"
+    "release:local": "npm run check && npm run test:browser && npm run test:model-browser && python scripts/release.py"
   },
   "keywords": [
     "shogi",

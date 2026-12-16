@@ -12,6 +12,7 @@
 | --- | --- |
 | Try immediately with zero install | Open the [Live Web App](https://sakunokyumei.github.io/ShogiCast/) (or offline standalone [shogi-cast.html](./shogi-cast.html)) |
 | Listen to local dual-speaker AI voices | Extract the source ZIP and run `NaturalVoice.cmd` / `VOICEVOX.cmd` (Windows) or `npm run studio:natural` / `npm run studio:voicevox` (macOS / Linux / Windows) |
+| Connect external engines / Ollama | Run `ModelServer.cmd` (Windows) or `npm run model:server` (or a custom `shogicast/v1` server) and connect via **ローカルモデル** ([Protocol Spec](./docs/PROTOCOL.md)) |
 | Batch-analyse multiple game records | Use the CLI: `shogi-cast game1.kif game2.csa > commentary.txt` |
 | Embed interactive cards in your site | Use `<shogi-cast>` Web Component or the ESM SDK |
 
@@ -54,15 +55,27 @@ node scripts/cli.mjs --digest --style class --tone calm --ms 250 game.csa
 
 Options: `--style tv|study|hot|class`, `--tone live|calm|spicy`, `--digest` (highlights only), `--ms 0..10000` (per-move deep search budget).
 
+## Local Model Hub (Ollama / External Repos)
+
+ShogiCast separates the **UI / Broadcast interface** from interchangeable **local models** (search engines, local LLM commentary, TTS voices) over [ShogiCast Model Protocol v1](./docs/PROTOCOL.md). You can connect external repositories or the built-in reference hub directly from the topbar **ローカルモデル** button (including from the live HTTPS GitHub Pages app on Chrome / Edge):
+
+```sh
+npm run model:server                                  # Built-in reference engine
+npm run model:server -- --ollama-model qwen2.5:7b    # Add local Ollama commentary
+npm run model:server -- --natural                    # Add Supertonic 3 local TTS
+```
+
+On Windows, extracted ZIP releases can launch `ModelServer.cmd` directly with zero build step. Client and server both enforce strict loopback-only URLs (`127.0.0.1` / `localhost` / `[::1]`), `Host` validation, and explicit `Origin` allowlists.
+
 ## Development
 
 ```sh
 npm ci
-npm run check        # typecheck + unit tests + build (with 80 KiB budget) + npm package test
-npm run lint         # Biome lint & format check
-npm run size         # inspect bundle size breakdown
-npm run test:browser # Playwright E2E test (Chrome / Edge)
-npm run serve        # local preview at http://127.0.0.1:4173/
+npm run check              # typecheck + lint + unit tests + build (<= 80 KiB) + npm package test
+npm run test:browser       # Playwright E2E test (Chrome / Edge)
+npm run test:model-browser # Playwright E2E test for Local Model Hub
+npm run size               # inspect bundle size breakdown
+npm run serve              # local preview at http://127.0.0.1:4173/
 ```
 
 ## License

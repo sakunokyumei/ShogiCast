@@ -350,12 +350,21 @@
       body.reviewing main { gap:6px; }
       body.reviewing .viewer { max-width:min(100%, 52vh); width:100%; margin:auto; }
     }
-    #voice-dialog { width:min(440px,94vw); border:1px solid var(--page-border); border-radius:16px; background:var(--surface-bg); color:var(--page-fg); padding:20px; }
-    #voice-dialog::backdrop { background:#13203185; }
-    #voice-dialog p { font-size:.85rem; }
-    #voice-dialog select { margin:4px 0 12px; }
+    #voice-dialog, #model-dialog { width:min(440px,94vw); border:1px solid var(--page-border); border-radius:16px; background:var(--surface-bg); color:var(--page-fg); padding:20px; }
+    #voice-dialog::backdrop, #model-dialog::backdrop { background:#13203185; }
+    #voice-dialog p, #model-dialog p { font-size:.85rem; }
+    #voice-dialog select, #model-dialog select, #model-dialog input { margin:4px 0 12px; width:100%; font:inherit; font-size:.85rem; padding:8px 10px; border-radius:8px; border:1px solid var(--page-border); background:var(--page-bg); color:var(--page-fg); }
     #voice-dialog details { margin-top:18px; font-size:.8rem; }
     #voice-dialog summary { font-size:.8rem; }
+    .review-model-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; font-size:.78rem; }
+    .review-model-bar label { margin:0; display:inline-flex; align-items:center; gap:4px; font-weight:600; max-width:100%; }
+    .review-model-bar select { width:auto; max-width:100%; min-width:0; padding:3px 6px; font-size:.78rem; }
+    .caption-status { display:block; font-size:.76rem; color:var(--page-accent); font-weight:600; }
+    .model-presets { display:flex; flex-wrap:wrap; gap:5px; margin:-6px 0 10px; }
+    .model-preset { font:inherit; font-size:.74rem; font-weight:600; padding:3px 8px; border-radius:999px; border:1px solid var(--page-border); background:var(--page-bg); color:var(--page-fg); cursor:pointer; }
+    .model-preset[aria-current="true"] { border-color:var(--page-accent); color:var(--page-accent); }
+    #model-selectors label.is-empty { opacity:.65; }
+    #model-selectors select:disabled { cursor:not-allowed; }
     #voice-credit { text-align:center; font-size:.78rem; color:var(--page-muted); margin:0 12px 12px; overflow-wrap:anywhere; }
   </style>
 </head>
@@ -367,6 +376,7 @@
     </div>
     <div class="top-actions">
       <button type="button" id="toggle-intl-btn" class="pill-btn" aria-pressed="false" title="海外ユーザー向け駒移動ガイド">♟️ 駒補助表記</button>
+      <button type="button" id="model-settings" class="pill-btn" aria-pressed="false">ローカルモデル</button>
       <button type="button" id="voice-settings" class="pill-btn">実況の声</button>
       <button type="button" id="toggle-lang-btn" class="pill-btn">🌐 English</button>
     </div>
@@ -390,9 +400,36 @@
       <button class="action-btn primary" id="voice-preview">掛け合いを試聴</button>
       <p id="voice-cast"></p>
     </div>
+    <p><button type="button" id="voice-open-models" class="pill-btn">ローカルモデルの音声を設定…</button></p>
     <details><summary>その他の音声・実験機能</summary>
       <button type="button" id="toggle-kokoro-btn" class="pill-btn" aria-pressed="false">Kokoro-82M</button>
     </details>
+  </dialog>
+  <dialog id="model-dialog" aria-labelledby="model-heading">
+    <div class="review-head">
+      <h2 class="section-title" id="model-heading">ローカルモデル接続</h2>
+      <button class="pill-btn" id="model-close">閉じる</button>
+    </div>
+    <p id="model-status" role="status">未接続（内蔵エンジンで動作中）</p>
+    <form id="model-form">
+      <label for="model-endpoint">モデルサーバーURL（127.0.0.1 / localhost）
+        <input type="url" id="model-endpoint" value="http://127.0.0.1:4175" placeholder="http://127.0.0.1:4175">
+      </label>
+      <div id="model-presets" class="model-presets" aria-label="最近の接続先"></div>
+      <div class="btn-row">
+        <button type="submit" id="model-connect" class="action-btn primary">接続 / 更新</button>
+        <button type="button" id="model-disconnect" class="action-btn" hidden>切断</button>
+      </div>
+    </form>
+    <div id="model-selectors" hidden style="margin-top:12px;">
+      <label>思考モデル（評価・深読み）<select id="model-engine"></select></label>
+      <label>解説モデル（実況掛け合い）<select id="model-commentary"></select></label>
+      <label>音声モデル（読み上げ）<select id="model-tts"></select></label>
+      <div class="btn-row">
+        <button type="button" id="model-tts-preview" class="pill-btn" hidden>音声モデルを試聴</button>
+      </div>
+    </div>
+    <p>Windowsでは「ModelServer.cmd」、開発環境では <code>npm run model:server</code> で起動して接続できます。HTTPSの公開サイトからも Chrome / Edge で接続できます（データは端末外へ送信されません）。</p>
   </dialog>
 
   <main>
@@ -416,6 +453,7 @@
         <button class="action-btn" id="review-end">最終</button>
       </div>
       <input id="review-seek" type="range" min="0" value="0" aria-label="解説する手数">
+      <small id="review-caption-status" class="caption-status" hidden aria-live="polite"></small>
       <div id="review-caption" aria-live="polite"></div>
       <div class="review-performance">
         <button class="pill-btn" id="review-listen">この手だけ聴く</button>
@@ -439,6 +477,12 @@
       </div>
       <p id="review-theme"></p>
       <div id="review-ai">
+        <div id="review-model-bar" class="review-model-bar">
+          <span id="review-model-summary">思考: 内蔵</span>
+          <label id="review-engine-wrap" hidden>思考<select id="review-engine-select" aria-label="思考モデル"></select></label>
+          <label id="review-commentary-wrap" hidden>解説<select id="review-commentary-select" aria-label="解説モデル"></select></label>
+          <button type="button" id="review-open-models" class="pill-btn">ローカルモデル接続</button>
+        </div>
         <div class="review-head"><strong id="review-score"></strong><small id="review-progress"></small></div>
         <canvas id="review-chart" width="960" height="140" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
         <p id="review-best"></p>
