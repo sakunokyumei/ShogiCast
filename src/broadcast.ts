@@ -2,6 +2,7 @@ import {
   Color,
   formatMove,
   type Move,
+  movableDirections,
   standardPieceName as name,
   PieceType as P,
   Position,
@@ -104,6 +105,170 @@ export function replyConsequence(frame: Frame, evaluation: Evaluation) {
     };
 }
 
+function legalMove(pos: Position, usi: string) {
+  const move = pos.createMoveByUSI(usi);
+  return move && pos.isValidMove(move) ? move : undefined;
+}
+
+function defended(pos: Position, square: Square) {
+  return pos.listAttackers(square).some((from) => canCapture(pos, from, square));
+}
+
+function openingBishopSpace(pos: Position, color: Color) {
+  let space = 0;
+  for (const from of pos.board.listSquaresByColor(color)) {
+    const piece = pos.board.at(from)!;
+    if (piece.type !== P.BISHOP) continue;
+    for (const dir of movableDirections(piece)) {
+      for (let to = from.neighbor(dir); to.valid && !pos.board.at(to); to = to.neighbor(dir))
+        space++;
+    }
+  }
+  return space;
+}
+
+// Compare material at the same ply, after the opponent has had a chance to reply.
+function materialLine(before: Position, line: string[], plies: number) {
+  const pos = before.clone();
+  let balance = 0;
+  for (let i = 0; i < plies; i++) {
+    const move = legalMove(pos, line[i]);
+    if (!move) return;
+    const victim = move.capturedPieceType;
+    if (victim) {
+      const value = PIECE_VALUE[victim] + PIECE_VALUE[unpromotedPieceType(victim)];
+      balance += i % 2 === 0 ? value : -value;
+    }
+    pos.doMove(move, { ignoreValidation: true });
+  }
+  return balance;
+}
+
+export function isSuboptimalComparison(a?: Evaluation) {
+  return !!(
+    a &&
+    a.loss >= 50 &&
+    a.loss < 300 &&
+    (a.depth !== undefined
+      ? a.depth >= 6
+      : (a.actualLine?.length ?? 0) >= 2 && a.bestLine.length >= 3)
+  );
+}
+
+/** Explain a candidate using legal moves and facts visible on the board. */
+export function bestMoveRationale(frame: Frame, a: Evaluation) {
+  if (!frame.sfenBefore || a.best === frame.usi) return;
+  const before = Position.newBySFEN(frame.sfenBefore);
+  if (!before) return;
+  const best = legalMove(before, a.best);
+  if (!best) return;
+  const label = formatMove(before, best);
+  const result = (kind: 'prevent' | 'tactic' | 'pv' | 'position', detail: string) => ({
+    kind,
+    text: label + 'なら、' + detail + '。',
+  });
+  const after = before.clone();
+  after.doMove(best, { ignoreValidation: true });
+
+  if (a.replyUsi && !after.checked) {
+    const actual = Position.newBySFEN(frame.sfenAfter);
+    const reply = actual && legalMove(actual, a.replyUsi);
+    const victim = reply?.capturedPieceType;
+    if (actual && reply && victim && PIECE_VALUE[victim] >= PIECE_VALUE[P.SILVER]) {
+      const threat = before.clone();
+      threat.setColor(after.color);
+      if (legalMove(threat, a.replyUsi)?.capturedPieceType === victim) {
+        const alternative = legalMove(after, a.replyUsi);
+        if (alternative?.capturedPieceType !== victim) {
+          return result(
+            'prevent',
+            formatMove(actual, reply) + 'で' + pieceName(victim) + 'を取られる筋を防げます',
+          );
+        }
+        const counter = after.clone();
+        counter.doMove(alternative, { ignoreValidation: true });
+        actual.doMove(reply, { ignoreValidation: true });
+        if (defended(counter, reply.to) && !defended(actual, reply.to)) {
+          return result('prevent', formatMove(threat, reply) + 'に対して取り返せます');
+        }
+      }
+    }
+  }
+  const captured = best.capturedPieceType;
+  if (captured && PIECE_VALUE[captured] >= PIECE_VALUE[P.SILVER] && !defended(after, best.to)) {
+    return result('tactic', pieceName(captured) + 'を取り、すぐに取り返されません');
+  }
+  if (after.checked) return result('tactic', '先に王手をかけられます');
+  if (best.promote && !defended(after, best.to)) {
+    return result('tactic', pieceName(after.board.at(best.to)!.type) + 'を作れます');
+  }
+  if (captured && PIECE_VALUE[captured] >= PIECE_VALUE[P.SILVER]) {
+    return result('tactic', '先に' + pieceName(captured) + 'を取れます');
+  }
+
+  const opponent = after.color;
+  after.setColor(best.color);
+  const targets = after.board
+    .listSquaresByColor(opponent)
+    .filter(
+      (to) =>
+        PIECE_VALUE[after.board.at(to)!.type] >= PIECE_VALUE[P.SILVER] &&
+        canCapture(after, best.to, to),
+    );
+  if (targets.length >= 2) return result('tactic', '両取りをかけられます');
+  after.setColor(opponent);
+
+  const played = a.actualLine ?? (a.replyUsi ? [frame.usi, a.replyUsi] : []);
+  if (a.bestLine[0] === best.usi && played[0] === frame.usi) {
+    const plies = Math.min(a.bestLine.length, played.length) >= 4 ? 4 : 2;
+    if (Math.min(a.bestLine.length, played.length) >= plies) {
+      const alternative = materialLine(before, a.bestLine, plies);
+      const actual = materialLine(before, played, plies);
+      if (alternative !== undefined && actual !== undefined && alternative - actual >= 180) {
+        return result(
+          'pv',
+          'この読み筋では' + plies + '手進めたときに本譜の順より駒の損得で有利です',
+        );
+      }
+    }
+  }
+
+  if (best.from instanceof Square && best.pieceType === P.PAWN && !captured) {
+    const fromRank = best.from.rank;
+    const forward = best.color === Color.BLACK ? -1 : 1;
+    if (openingBishopSpace(after, best.color) - openingBishopSpace(before, best.color) >= 3) {
+      return result('position', '角道が開きます');
+    }
+    const rookBehind = before.board
+      .listSquaresByColor(best.color)
+      .some(
+        (from) =>
+          before.board.at(from)?.type === P.ROOK &&
+          from.file === best.to.file &&
+          forward * (fromRank - from.rank) > 0 &&
+          !Square.all.some(
+            (s) =>
+              s.file === from.file &&
+              forward * (s.rank - from.rank) > 0 &&
+              forward * (best.to.rank - s.rank) > 0 &&
+              after.board.at(s),
+          ),
+      );
+    if (rookBehind) return result('position', at(best.to)[0] + '筋の飛車先を伸ばせます');
+    if (best.to.rank === 5 && best.to.file >= 4 && best.to.file <= 6) {
+      return result('position', '中央の五段目に歩を進められます');
+    }
+    if (best.to.file === 1 || best.to.file === 9) return result('position', '端の歩を伸ばせます');
+  }
+  if ([P.KING, P.GOLD, P.SILVER].includes(best.pieceType) && !captured) {
+    const previous = formations(before, best.color);
+    const castle = formations(after, best.color).find(
+      (name) => !previous.includes(name) && name in castleStories,
+    );
+    if (castle) return result('position', castle + 'の形になります');
+  }
+}
+
 type CommentaryTurn =
   | { kind: 'takesAttacker'; threatened: string }
   | { kind: 'counterattack'; threatened: string; target: string }
@@ -112,6 +277,7 @@ type CommentaryTurn =
 
 export interface Frame {
   usi: string;
+  sfenBefore?: string;
   sfenAfter: string;
   feature?: 'sidePawn' | 'mirror' | 'chase' | 'fork' | 'return';
   priorMove?: string;
@@ -561,6 +727,7 @@ export function createMoveDescriber(initialSfen: string) {
       threat,
       responses,
       usi: m.usi,
+      sfenBefore: entry.sfen,
       sfenAfter: pos.sfen,
       feature,
       target: attacked,

@@ -45,9 +45,21 @@ const fullModelServer = createModelServer({
       ],
     },
   ],
-  analyze: ({ model, usi }) => {
+  analyze: ({ model, sfen, usi }) => {
     if (model === 'ext-beta') counters.analyzeBeta++;
     else counters.analyzeAlpha++;
+    if (
+      usi === '7g7f' &&
+      sfen.startsWith('lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - ')
+    ) {
+      return {
+        score: 85,
+        best: '2g2f',
+        pv: ['2g2f', '3c3d', '2f2e'],
+        actualLine: [usi, '3c3d'],
+        loss: 80,
+      };
+    }
     return { score: model === 'ext-beta' ? 140 : 85, best: usi, pv: [usi], loss: 0 };
   },
   deepSearch: async ({ usi }, emit) => {
@@ -62,10 +74,18 @@ const fullModelServer = createModelServer({
       assert.deepEqual(recentMoves, []);
     }
     counters.commentary++;
+    const receivedRationale =
+      ply === 1 && positionFacts.some((fact) => fact.includes('２筋の飛車先を伸ばせます'));
     return {
       lines: [
         { role: 'listener', text: `${ply}手目、${move}ですね。`, delivery: 'surprise' },
-        { role: 'commentator', text: '外部モデルからの実況解説です。', pauseMs: 40 },
+        {
+          role: 'commentator',
+          text:
+            '外部モデルからの実況解説です。' +
+            (receivedRationale ? '候補手の理由も受け取りました。' : ''),
+          pauseMs: 40,
+        },
       ],
     };
   },
@@ -150,6 +170,10 @@ try {
   );
 
   // Switch engine inline without opening #model-dialog
+  await page
+    .locator('#review-caption')
+    .getByText(/候補手の理由も受け取りました/)
+    .waitFor();
   await page.selectOption('#review-engine-select', 'ext-beta');
   await page.getByText('AI解析 (External Beta) 36 / 36', { exact: true }).waitFor();
 
