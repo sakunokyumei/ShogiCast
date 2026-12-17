@@ -150,3 +150,18 @@ describe('実況の掛け合い', () => {
     expect(bestMoveRationale(frames[30], scores[30])).toMatchObject({ kind: 'tactic' });
   });
 });
+
+describe('ライブ実況の王手の説明', () => {
+  it.each([
+    ['5c4d', '５五の飛車の利きが通って、開き王手です。'],
+    ['5c4b', '二枚の駒で同時に王手です。玉を動かす必要があります。'],
+    ['5c5b', '応じ方は'],
+  ])('%s の戦術説明を残し、単独の王手宣言だけを省く', (move, expected) => {
+    const record = 'position sfen 4k4/9/4S4/9/4R4/9/9/9/K8 b - 1 moves ' + move;
+    const sample = parseAndSanitizeGame(record);
+    const lines = studioDialogue(describeGame(sample), [], 1, 'tv', 'live');
+    expect(lines[1].text).toContain(expected);
+    expect(lines[1].text).not.toMatch(/(?:^|。)王手です。/);
+    expect(lines[1].speechText).toContain(toSpokenShogiJapanese(expected));
+  });
+});
