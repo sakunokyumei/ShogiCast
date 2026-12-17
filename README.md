@@ -12,7 +12,7 @@
 | --- | --- |
 | ブラウザですぐ対局・一局解説 | [公開Webアプリ](https://sakunokyumei.github.io/ShogiCast/) を開く（平手初期局面から AI／ローカルモデル／2人対局、そのまま感想戦も可能。オフライン単体版は [shogi-cast.html](./shogi-cast.html)） |
 | 二人のAI実況を聴く | ソースZIPを展開して Windows は `NaturalVoice.cmd`、macOS/Linux は `npm run studio:natural` を実行 |
-| 外部エンジン・Ollamaを繋ぐ | Windows は `ModelServer.cmd`（または `npm run model:server`）を起動し、画面上部の「ローカルモデル」から接続（[プロトコル仕様](./docs/PROTOCOL.md)） |
+| 外部エンジン・Ollamaを繋ぐ | [ShogiCast-Runner](https://github.com/sakunokyumei/ShogiCast-Runner)（`StartModel.cmd` で画面付き起動）または `ModelServer.cmd` / `npm run model:server` を起動し、画面上部の「ローカルモデル」から接続（[プロトコル仕様](./docs/PROTOCOL.md)） |
 | 複数の棋譜をまとめて読み込む | [CLIの使い方](#複数の棋譜をまとめて解析する) |
 | 自分のアプリで使う | [開発者向けAPI](#開発者向けapi) と [埋め込み](#埋め込み) |
 

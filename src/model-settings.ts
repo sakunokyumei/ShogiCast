@@ -189,7 +189,8 @@ export function setupModels(
       render();
       hooks.onReviewChange();
       if (!silent && !dialog.open) {
-        hooks.notify(statusEl.textContent);
+        const name = hub.serverInfo?.name || 'ローカルモデル';
+        hooks.notify(`「${name}」に接続しました！このまま対局・解説できます。`);
       }
     } catch (err) {
       render();

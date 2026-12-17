@@ -432,12 +432,13 @@
   </dialog>
   <dialog id="model-dialog" aria-labelledby="model-heading">
     <div class="review-head">
-      <h2 class="section-title" id="model-heading">ローカルモデル接続</h2>
+      <h2 class="section-title" id="model-heading">パソコンの将棋AI・解説モデルと繋ぐ</h2>
       <button class="pill-btn" id="model-close">閉じる</button>
     </div>
     <p id="model-status" role="status">未接続（内蔵エンジンで動作中）</p>
+    <p>① パソコンで <strong><a href="https://github.com/sakunokyumei/ShogiCast-Runner/releases" target="_blank" rel="noopener">ShogiCast-Runner</a></strong>（<code>StartModel.cmd</code>）や <code>ModelServer.cmd</code> を起動し、② 下の「接続 / 更新」を押すだけです（通常はURL変更不要）。</p>
     <form id="model-form">
-      <label for="model-endpoint">モデルサーバーURL（127.0.0.1 / localhost）
+      <label for="model-endpoint">接続先アドレス（自分のPC内のみ）
         <input type="url" id="model-endpoint" value="http://127.0.0.1:4175" placeholder="http://127.0.0.1:4175">
       </label>
       <div id="model-presets" class="model-presets" aria-label="最近の接続先"></div>
@@ -454,7 +455,7 @@
         <button type="button" id="model-tts-preview" class="pill-btn" hidden>音声モデルを試聴</button>
       </div>
     </div>
-    <p>Windowsでは「ModelServer.cmd」、開発環境では <code>npm run model:server</code> で起動して接続できます。HTTPSの公開サイトからも Chrome / Edge で接続できます（データは端末外へ送信されません）。</p>
+    <p>※ 公開サイト（HTTPS）から直接繋ぐ場合は Chrome / Edge をご利用ください。指し手や棋譜は端末外へ送信されません。</p>
   </dialog>
 
   <main>

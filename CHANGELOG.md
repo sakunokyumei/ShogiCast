@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-17
+
+### Changed
+- **非エンジニア向けローカル接続の導線改善（`src/app.ts` / `src/model-settings.ts` / `docs/index.html`）**：
+  - `ShogiCast-Runner` 等から `?model-server=...` 付きで開いた際に、対象サーバーの思考／解説モデルを自動選択してわかりやすい完了トースト通知を表示するように変更（通常の `localStorage` 自動再接続時は静かなまま維持）。
+  - モデル接続ダイアログの文言を専門用語なしの 2 ステップ案内に刷新し、`ShogiCast-Runner` のリリースリンクを追記。
+
 ## [1.2.0] - 2026-12-17
 
 ### Added

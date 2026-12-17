@@ -130,7 +130,7 @@ export function createModelServer(options = {}) {
     port = 4175,
     allowedOrigins = [],
     allowNullOrigin = false,
-    serverInfo = { name: 'ShogiCast Reference Model Hub', version: '1.2.0' },
+    serverInfo = { name: 'ShogiCast Reference Model Hub', version: '1.2.1' },
     models: customModels,
     includeBuiltinEngine = true,
     ollamaModel,

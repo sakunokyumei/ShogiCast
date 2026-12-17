@@ -604,7 +604,7 @@ export function initStudioApp(): void {
   const query = new URLSearchParams(location.search);
   const modelServerParam = query.get('model-server');
   if (modelServerParam) {
-    void modelsUi.connect(modelServerParam, true);
+    void modelsUi.connect(modelServerParam, false);
   } else if (modelHub.shouldAutoConnect()) {
     void modelsUi.connect(modelHub.endpoint, true);
   }
