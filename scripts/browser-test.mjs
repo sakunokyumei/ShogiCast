@@ -21,6 +21,41 @@ try {
   // 0. Verify default Hirate Play Mode works immediately on open
   assert.equal(await page.getAttribute('#tab-play', 'aria-selected'), 'true');
   assert.equal(await page.locator('.sq').count(), 81);
+  // At a desktop zoom level, the ninth rank and both hands must fit without scrolling.
+  const waitForWholeBoard = () =>
+    page.waitForFunction(() => {
+      const shadow = document.querySelector('#main-card-player').shadowRoot;
+      const hands = shadow.querySelectorAll('.komadai');
+      return (
+        hands[0].getBoundingClientRect().top >= 0 &&
+        hands[1].getBoundingClientRect().bottom <= innerHeight
+      );
+    });
+  await page.setViewportSize({ width: 1279, height: 631 });
+  await waitForWholeBoard();
+  await page
+    .locator('#main-card-player')
+    .evaluate((player) =>
+      player.showPlayPosition('4k4/9/9/9/9/9/9/9/4K4 b RB2G2S2N2L9Prb2g2s2n2l9p 1'),
+    );
+  assert.equal(await page.locator('.hand-btn').count(), 14);
+  await waitForWholeBoard();
+  await page.click('#play-new');
+  await page.setViewportSize({ width: 960, height: 473 });
+  await waitForWholeBoard();
+  await page.click('.sq[aria-label="6九"]');
+  assert.ok(await page.locator('.sq[aria-label="5八"][data-legal]').isVisible());
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  const fittedWidth = (await page.locator('.board-grid').boundingBox()).width;
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.waitForFunction(
+    (narrow) =>
+      document
+        .querySelector('#main-card-player')
+        .shadowRoot.querySelector('.board-grid')
+        .getBoundingClientRect().width > narrow,
+    fittedWidth,
+  );
   await page.click('.sq[aria-label="7七"]');
   await page.click('.sq[aria-label="7六"][data-legal]');
   await page.waitForFunction(

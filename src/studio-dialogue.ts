@@ -170,13 +170,17 @@ export function studioDialogue(
             frame.end,
         ),
       ];
-    const overlooked = frame.capture
-      ? '実戦は' + frame.capture + 'を取りました。'
-      : '実戦は別の順ですね。';
+    const correction = frame.capture
+      ? 'そちらの棋譜は閉じましょう。実戦は' + frame.capture + 'を取りました。'
+      : '先生、脳内の盤は置いといて、こっちをお願いします。';
     return [
       host(intro + 'あれっ、' + prior.piece + 'を取らなかった！', 'surprise', 220),
-      pro('あっ、そっちですか。私の読み、たった一手で外れましたね。', 'dry', 320),
-      host(overlooked + ' 先生、ここからは？'),
+      pro(
+        '私の読みの中では' + prior.piece + 'を取りました。そっちは棋譜に書かないでください。',
+        'dry',
+        320,
+      ),
+      host(correction),
       pro((a?.reply ? '今度は' + a.reply + 'が気になります。' : frame.explanation) + frame.end),
     ];
   }
@@ -243,17 +247,59 @@ export function studioDialogue(
       ];
     return base;
   }
+  if (frame.commentaryTurn && (!a || a.loss < 300)) {
+    const turn = frame.commentaryTurn;
+    switch (turn.kind) {
+      case 'takesAttacker':
+        return [
+          pro(intro + turn.threatened + 'を逃がすかと思いました。'),
+          host('盤からいなくなったのは、追っていた' + frame.capture + 'のほうですね。', 'dry', 240),
+          pro(frame.explanation),
+        ];
+      case 'counterattack':
+        return [
+          host(intro + turn.threatened + 'は逃げました。これで一息つけますね。'),
+          pro('どちら側の話です？　今度は相手の' + turn.target + 'に当たっています。', 'dry', 230),
+        ];
+      case 'reentry':
+        return [
+          host(intro + turn.acquiredAt + '手目に取った駒ですね。あの話、終わったと思ってました。'),
+          pro(
+            '取った側はまだ話の途中です。今度は' + turn.target + 'に当たっています。',
+            'dry',
+            230,
+          ),
+        ];
+      case 'exchange':
+        return [
+          host(
+            intro +
+              'さっきは' +
+              turn.previousCapture +
+              '、今度は' +
+              frame.capture +
+              '。盤面の矢印、消します？',
+          ),
+          pro('先っぽはそのままで。三手続けて同じマスです。', 'dry', 240),
+          pro(frame.explanation),
+        ];
+    }
+  }
   if (frame.story && (!a || a.loss < 300)) {
     const [question, comment] = frame.story;
     return [host(intro + question), pro(comment + (frame.usi[1] === '*' ? frame.explanation : ''))];
   }
-  if (frame.feature && (!a || a.loss < 300)) {
+  if (
+    frame.feature &&
+    (!a || a.loss < 300) &&
+    !frames.slice(0, i).some((f) => f.feature === frame.feature)
+  ) {
     const laugh = lesson ? 'ふふっ。' : hot ? 'あははっ！' : 'ははっ。';
     switch (frame.feature) {
       case 'sidePawn':
         return [
           host(intro + 'あっ、その横の歩、取っちゃうんですか？', 'surprise'),
-          pro('ふふっ。目の前に一枚あると、手が伸びますよね。', 'laugh', 240),
+          pro('ふふっ。私なら歩を取って満足して、飛車を帰すのを忘れるところです。', 'laugh', 240),
           host('でも、飛車は無事に帰れます？', 'surprise', 220),
           pro(
             'そこなんです。横歩取りは、歩を一枚得したあとに飛車をどこへ引くかが面白いんですよ。' +
@@ -262,8 +308,8 @@ export function studioDialogue(
         ];
       case 'mirror':
         return [
-          host(intro + 'また同じ形！　どちらが先に変えますかね。', 'surprise'),
-          pro(laugh + ' 盤をひっくり返しても、そっくりですね。', 'laugh', 200),
+          host(intro + '中継、同じ映像が二回流れてませんか？', 'surprise'),
+          pro(laugh + ' カメラは別です。先手と後手がそろって鏡写しに指しています。', 'laugh', 200),
           pro(frame.explanation),
         ];
       case 'chase':
@@ -274,29 +320,28 @@ export function studioDialogue(
         ];
       case 'return':
         return [
-          host(intro + '飛車、さっきの場所に戻りましたね。'),
-          pro(laugh + ' ちょっとお出かけでしたね。', 'laugh', 220),
+          host(intro + '巻き戻しを押しました？　飛車がさっきの場所です。'),
+          pro(
+            laugh + ' 戻ったのは飛車だけです。' + last.move + 'はちゃんと残っています。',
+            'laugh',
+            220,
+          ),
           pro(frame.explanation),
         ];
       case 'fork':
         if (a?.replyUsi?.slice(2, 4) === frame.usi.slice(2, 4))
           return [
-            host(intro + '両取りですよね。どっちを逃がせばいいんでしょう？'),
-            pro('ははっ。どちらも逃げなくていいかもしれません。', 'laugh', 240),
-            host('えっ、両方そのままですか？', 'surprise'),
-            pro(a.reply + 'と、両取りをかけた駒のほうを取れるんです。'),
+            host(intro + '両取りです。どっちを逃がすか、二択ですね。'),
+            pro('三択です。' + a.reply + 'で、両取りをかけた駒を取れます。', 'dry', 230),
+            host('二択を出した駒のほうが取られるとは。'),
           ];
         return [
           host(intro + 'これ、どっちを助けましょう？', 'surprise'),
           pro(frame.explanation),
-          host('両方助けたいんですが……。'),
           pro(
-            laugh +
-              ' そうですよね。' +
-              (a?.reply
-                ? 'まずは' + a.reply + 'を読んでみましょう。'
-                : '王手で切り返す手も探してみましょう。'),
-            'laugh',
+            a?.reply
+              ? 'まずは' + a.reply + 'を読んでみましょう。'
+              : '王手で切り返す手も探してみましょう。',
           ),
         ];
     }

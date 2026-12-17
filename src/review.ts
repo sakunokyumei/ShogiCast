@@ -310,6 +310,15 @@ export function createReview(
     return studioDialogue(frames, scores, ply, style.value as PersonaId, tone.value as Tone);
   }
 
+  function commentaryModelAt(ply: number) {
+    const modelId = hub?.activeCommentary;
+    if (!modelId || ply <= 0) return;
+    // Preserve the scripted exchange at its chosen position, including the answer.
+    if (frames[ply - 1]?.commentaryTurn && dialogue(ply).some((line) => line.delivery === 'dry'))
+      return;
+    return modelId;
+  }
+
   function commentaryKey(ply: number, modelId: string) {
     const a = scores[ply - 1];
     return JSON.stringify([
@@ -342,8 +351,8 @@ export function createReview(
   }
 
   function cachedOrBuiltinDialogue(ply: number) {
-    const modelId = hub?.activeCommentary;
-    if (modelId && ply > 0) {
+    const modelId = commentaryModelAt(ply);
+    if (modelId) {
       const hit = commentaryCache.get(commentaryKey(ply, modelId));
       if (hit) return hit;
     }
@@ -351,7 +360,7 @@ export function createReview(
   }
 
   function fetchCommentary(ply: number, signal?: AbortSignal): Promise<DialogueLine[] | null> {
-    const modelId = hub?.activeCommentary;
+    const modelId = commentaryModelAt(ply);
     const f = frames[ply - 1];
     const entry = game?.positions[ply - 1];
     if (!modelId || !f || !entry || !game) return Promise.resolve(null);
@@ -408,8 +417,8 @@ export function createReview(
   }
 
   function loadRemoteCaption(ply: number) {
-    const modelId = hub?.activeCommentary;
-    if (!modelId || ply <= 0) {
+    const modelId = commentaryModelAt(ply);
+    if (!modelId) {
       setCaptionStatus();
       return;
     }
@@ -433,10 +442,8 @@ export function createReview(
   }
 
   function caption() {
-    listen.disabled = !n;
-    scene.hidden = tone.value === 'calm';
-    const modelId = hub?.activeCommentary;
-    if (modelId && n > 0 && commentaryCache.has(commentaryKey(n, modelId))) {
+    const modelId = commentaryModelAt(n);
+    if (modelId && commentaryCache.has(commentaryKey(n, modelId))) {
       setCaptionStatus('✦ 解説モデル: ' + engineLabel(modelId));
     } else {
       setCaptionStatus();
@@ -709,6 +716,8 @@ export function createReview(
     if (reel) digest.textContent = '■ 見どころを停止';
     n = Math.min(frames.length, Math.max(0, ply));
     seek.value = String(n);
+    listen.disabled = !n;
+    scene.hidden = tone.value === 'calm';
     const entry = game.positions[n];
     const moveTime = el('move-time');
     moveTime.textContent = moveTimeLabel(entry.lastMoveElapsedMs);
@@ -775,8 +784,8 @@ export function createReview(
     }
     const id = epoch;
     const startPlayback = async () => {
-      if (hub?.activeCommentary && n > 0) {
-        const modelId = hub.activeCommentary;
+      const modelId = commentaryModelAt(n);
+      if (modelId) {
         const label = engineLabel(modelId);
         const key = commentaryKey(n, modelId);
         if (!commentaryCache.has(key)) {
@@ -791,11 +800,11 @@ export function createReview(
             setCaptionStatus('内蔵解説を表示中（' + label + ' から取得できませんでした）');
           }
         }
-        if (!once && next <= frames.length) {
-          prefetchAbort?.abort();
-          prefetchAbort = new AbortController();
-          void fetchCommentary(next, prefetchAbort.signal);
-        }
+      }
+      if (!once && next <= frames.length && commentaryModelAt(next)) {
+        prefetchAbort?.abort();
+        prefetchAbort = new AbortController();
+        void fetchCommentary(next, prefetchAbort.signal);
       }
       const spoken = (once || voice.checked) && audio.hasVoice('ja');
       if ((voice.checked || once) && !spoken) {

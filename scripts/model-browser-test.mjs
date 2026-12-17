@@ -171,6 +171,24 @@ try {
   assert.equal(counters.deep, 1);
   assert.ok(counters.commentary >= 2);
   assert.deepEqual(errors, []);
+  // The scripted joke stays intact with an external commentary model connected.
+  await page.click('#review-close');
+  await page.selectOption('#practice-game', { index: 1 });
+  await page.click('#load-sample-kif-btn');
+  await page.getByText('AI解析 (External Beta) 77 / 77', { exact: true }).waitFor();
+  await page.locator('#review-list button').nth(24).click();
+  await page.click('#review-scene');
+  assert.equal(await page.inputValue('#review-seek'), '26');
+  assert.match(await page.innerText('#review-caption'), /どちら側の話です.*６六の角/);
+  assert.equal(await page.locator('#review-caption-status').isHidden(), true);
+  await page.getByText('実況・表示の設定', { exact: true }).click();
+  await page.selectOption('#review-tone', 'calm');
+  await page
+    .locator('#review-caption p[data-role=commentator]')
+    .filter({ hasText: '外部モデルからの実況解説です。' })
+    .waitFor();
+  assert.ok(await page.locator('#review-scene').isHidden());
+
   const timed = await browser.newPage();
   timed.on('pageerror', (e) => errors.push(e.message));
   await timed.goto(appUrl);

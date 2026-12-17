@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- 一局解説と対局中の実況に、実際の攻守の入れ替わりや、直前の読み筋との違いを拾う掛け合いを追加しました。
+
+### Fixed
+
+- 対局と一局解説では、表示領域の高さに合わせて盤と両方の駒台を収めます。
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

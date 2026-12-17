@@ -121,7 +121,7 @@ const COMPONENT_STYLES = `
     background: var(--_bg);
     border: 1px solid var(--_border);
     border-radius: 16px;
-    padding: 14px;
+    padding: var(--sc-shell-padding, 14px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
     max-width: 560px;
     margin: 0 auto;
@@ -204,9 +204,9 @@ const COMPONENT_STYLES = `
     background: rgba(120, 83, 28, 0.12);
     border: 1px solid rgba(120, 83, 28, 0.25);
     border-radius: 10px;
-    padding: 6px 10px;
-    min-height: 40px;
-    margin: 6px 0;
+    padding: var(--sc-hand-padding, 6px 10px);
+    min-height: var(--sc-hand-height, 40px);
+    margin: var(--sc-hand-margin, 6px 0);
     gap: 8px;
   }
 
@@ -258,7 +258,7 @@ const COMPONENT_STYLES = `
     background: linear-gradient(145deg, #ecc77e, #dfa954);
     border: 2px solid #5c4018;
     border-radius: 8px;
-    padding: 14px 14px 8px 8px;
+    padding: var(--sc-board-padding, 14px 14px 8px 8px);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 12px rgba(0,0,0,0.14);
     user-select: none;
   }

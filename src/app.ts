@@ -50,6 +50,45 @@ export function initStudioApp(): void {
   const reviewPanel = document.getElementById('review');
   const modeTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-tab'));
   const modelHub = new ModelHub();
+  const workspace = player.closest('main');
+  let boardFitFrame = 0;
+  function scheduleBoardFit() {
+    if (boardFitFrame || !workspace || !player) return;
+    boardFitFrame = requestAnimationFrame(() => {
+      boardFitFrame = 0;
+      if (mode !== 'play' && !document.body.classList.contains('reviewing')) return;
+      const grid = player.shadowRoot?.querySelector('.board-grid')?.getBoundingClientRect();
+      if (!grid?.height) return;
+
+      const viewport = window.visualViewport;
+      const height = viewport?.scale === 1 ? Math.min(viewport.height, innerHeight) : innerHeight;
+      // Use the top of the layout in document coordinates. Scrolling a sticky board
+      // changes its screen position and should not change the size of the squares.
+      const top =
+        workspace.getBoundingClientRect().top +
+        scrollY +
+        Number.parseFloat(getComputedStyle(workspace).paddingTop);
+      const playerBounds = player.getBoundingClientRect();
+      // Measure both hands with their current contents, including any wrapped rows.
+      const spaceForGrid = height - top - 10 - (playerBounds.height - grid.height);
+      const fittedGridWidth = Math.max(
+        9 * 24,
+        Math.floor((spaceForGrid * grid.width) / grid.height),
+      );
+      const maxWidth = Math.ceil(fittedGridWidth + playerBounds.width - grid.width);
+      const value = maxWidth + 'px';
+      if (workspace.style.getPropertyValue('--studio-board-width') !== value)
+        workspace.style.setProperty('--studio-board-width', value);
+    });
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const boardObserver = new ResizeObserver(scheduleBoardFit);
+    boardObserver.observe(player);
+    for (const header of document.querySelectorAll('.topbar, .mode-tabs, #voice-credit'))
+      boardObserver.observe(header);
+  }
+  window.addEventListener('resize', scheduleBoardFit);
+  window.visualViewport?.addEventListener('resize', scheduleBoardFit);
   const review = createReview(
     player,
     (index) => {
@@ -180,6 +219,7 @@ export function initStudioApp(): void {
   function setMode(next: AppMode) {
     mode = next;
     document.body.dataset.mode = next;
+    scheduleBoardFit();
     for (const tab of modeTabs) {
       tab.setAttribute('aria-selected', String(tab.dataset.mode === next));
     }

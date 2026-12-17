@@ -299,9 +299,17 @@
     .section-title { font-size: 1.05rem; }
     .section-sub, .section-title { overflow-wrap: anywhere; }
     .viewer { scroll-margin-top: 10px; }
+    body:is([data-mode="play"], .reviewing) .viewer {
+      width: 100%;
+      max-width: min(560px, var(--studio-board-width, 100%));
+      margin-inline: auto;
+    }
     #main-card-player { --sc-accent: var(--page-accent); --sc-accent-soft: rgba(30,156,112,.14); }
     @media (min-width: 900px) {
       main { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+      body:is([data-mode="play"], .reviewing) main {
+        grid-template-columns: min(var(--studio-board-width, 560px), calc((100% - 16px) / 2)) minmax(0, 1fr);
+      }
       .viewer { grid-row: 1 / span 3; position: sticky; top: 6px; }
       .studio-box, .samples-box { grid-column: 2; padding: 20px; }
     }
@@ -383,7 +391,28 @@
     @media (max-width:899px) {
       .review { padding:12px; gap:8px; }
       body.reviewing main { gap:6px; }
-      body.reviewing .viewer { max-width:min(100%, 52vh); width:100%; margin:auto; }
+    }
+    @media (max-height: 700px) {
+      body:is([data-mode="play"], .reviewing) .topbar { padding-block:10px; }
+      body:is([data-mode="play"], .reviewing) .mode-tabs { margin-bottom:8px; }
+      body:is([data-mode="play"], .reviewing) #main-card-player {
+        --sc-shell-padding: 8px;
+        --sc-hand-padding: 4px 8px;
+        --sc-hand-height: 32px;
+        --sc-hand-margin: 4px 0;
+        --sc-board-padding: 8px 10px 6px 6px;
+      }
+    }
+    @media (max-height: 440px) {
+      .viewer { position: static; }
+      body:is([data-mode="play"], .reviewing) .topbar { padding-block:4px; }
+      body:is([data-mode="play"], .reviewing) .mode-tabs { margin-bottom:4px; }
+      body:is([data-mode="play"], .reviewing) .mode-tab { padding-block:3px; }
+      body:is([data-mode="play"], .reviewing) #main-card-player {
+        --sc-hand-height: 28px;
+        --sc-hand-margin: 3px 0;
+        --sc-board-padding: 4px 10px 3px 6px;
+      }
     }
     #voice-dialog, #model-dialog { width:min(440px,94vw); border:1px solid var(--page-border); border-radius:16px; background:var(--surface-bg); color:var(--page-fg); padding:20px; }
     #voice-dialog::backdrop, #model-dialog::backdrop { background:#13203185; }
@@ -563,6 +592,7 @@
         <button class="pill-btn" id="review-listen">この手だけ聴く</button>
         <button class="pill-btn" id="review-digest">▶ 見どころ再生</button>
         <button class="pill-btn" id="review-key">次の見どころへ</button>
+        <button class="pill-btn" id="review-scene">次の掛け合いへ</button>
       </div>
       <details class="workspace-details">
         <summary>実況・表示の設定</summary>
@@ -579,7 +609,6 @@
             <option value="1">標準</option><option value="2">速め</option><option value="5">早送り</option>
           </select></label>
           <label><input type="checkbox" id="review-flip">盤面を反転</label>
-          <button class="pill-btn" id="review-scene">次の掛け合いへ</button>
         </div>
       </details>
       <details class="workspace-details" open>

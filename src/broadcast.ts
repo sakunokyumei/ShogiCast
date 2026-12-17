@@ -104,12 +104,19 @@ export function replyConsequence(frame: Frame, evaluation: Evaluation) {
     };
 }
 
+type CommentaryTurn =
+  | { kind: 'takesAttacker'; threatened: string }
+  | { kind: 'counterattack'; threatened: string; target: string }
+  | { kind: 'exchange'; previousCapture: string }
+  | { kind: 'reentry'; acquiredAt: number; target: string };
+
 export interface Frame {
   usi: string;
   sfenAfter: string;
   feature?: 'sidePawn' | 'mirror' | 'chase' | 'fork' | 'return';
   priorMove?: string;
   story?: [string, string];
+  commentaryTurn?: CommentaryTurn;
   tactic?: [string, string];
   threat?: string;
   responses?: number;
@@ -155,10 +162,12 @@ export function createMoveDescriber(initialSfen: string) {
       if (castle) themes.set(side(c) + '囲', side(c) + castle);
     }
   }
-  let lastCapture = false;
+  let previousFrame: Frame | undefined;
+  let capturesOnSquare = 0;
   let lastJoke = -10,
     mirrorCount = 0;
   const acquired = new Map<string, number>();
+  const usedTurns = new Set<CommentaryTurn['kind']>();
   let previousMove = '';
   let earlierUsi: string | undefined;
   return (
@@ -180,10 +189,12 @@ export function createMoveDescriber(initialSfen: string) {
     const responses = pos.checked ? listLegalMoves(pos).length : undefined;
     const mate = responses === 0;
     let story: Frame['story'], threat: string | undefined;
+    let acquiredAt: number | undefined;
     const handKey = who + unpromotedPieceType(m.pieceType);
     if (!(m.from instanceof Square)) {
       const since = acquired.get(handKey);
       if (since && (mate || i + 1 - since >= 4)) {
+        acquiredAt = since;
         const label = pieceName(m.pieceType);
         story = [
           label + 'を打つのは、ここでしたか。',
@@ -212,6 +223,7 @@ export function createMoveDescriber(initialSfen: string) {
       : '';
     const reasons: string[] = [];
     let feature: Frame['feature'], tactic: Frame['tactic'], attacked: string | undefined;
+    let targetValue = 0;
     const lastUsi = entry.lastMoveUsi;
     const rotate = (sq: Square) => new Square(10 - sq.file, 10 - sq.rank).usi;
     const mirrored = m.from instanceof Square && lastUsi === rotate(m.from) + rotate(m.to);
@@ -320,8 +332,10 @@ export function createMoveDescriber(initialSfen: string) {
             ? '駒を取り、王手を解きます。'
             : '合駒で王手の筋を遮ります。',
       );
+    const back =
+      !!m.capturedPieceType && !!previousFrame?.capture && lastUsi?.slice(2, 4) === m.to.usi;
+    capturesOnSquare = m.capturedPieceType ? (back ? capturesOnSquare + 1 : 1) : 0;
     if (m.capturedPieceType && !entry.isCheck) {
-      const back = lastCapture && entry.lastMoveUsi?.slice(2, 4) === m.to.usi;
       if (back && m.capturedPieceType === P.HORSE && before.hand(other).count(P.BISHOP) > 0)
         story = [
           'これで、お互いに角を持ちましたね。',
@@ -337,7 +351,6 @@ export function createMoveDescriber(initialSfen: string) {
           : captured + 'を取り、' + hand + 'が持駒に加わります。',
       );
     }
-    lastCapture = !!m.capturedPieceType;
     const moved = pos.board.at(m.to)!;
     if (m.promote)
       reasons.push(
@@ -395,6 +408,7 @@ export function createMoveDescriber(initialSfen: string) {
         .sort((a, b) => PIECE_VALUE[pos.board.at(b)!.type] - PIECE_VALUE[pos.board.at(a)!.type]);
       const target = targets[0];
       if (target) {
+        targetValue = PIECE_VALUE[pos.board.at(target)!.type];
         const label = at(target) + 'の' + pieceName(pos.board.at(target)!.type);
         attacked = label;
         threat = target.usi;
@@ -506,14 +520,43 @@ export function createMoveDescriber(initialSfen: string) {
       !!feature ||
       !!(m.capturedPieceType && PIECE_VALUE[m.capturedPieceType] >= 500) ||
       highlight;
-    if (entry.isCheck || pos.checked || last || i - lastJoke < 8) feature = undefined;
-    if (feature) lastJoke = i;
+    const canJoke = !entry.isCheck && !pos.checked && !last && i - lastJoke >= 8;
+    if (!canJoke) feature = undefined;
+    let commentaryTurn: CommentaryTurn | undefined;
+    if (canJoke && !feature && !tactic && i >= 16 && previousFrame) {
+      const threatened = previousFrame.threat === m.usi.slice(0, 2) && previousFrame.target;
+      if (threatened && m.capturedPieceType && m.to.usi === lastUsi?.slice(2, 4)) {
+        commentaryTurn = { kind: 'takesAttacker', threatened };
+      } else if (
+        threatened &&
+        attacked &&
+        !m.capturedPieceType &&
+        !m.promote &&
+        targetValue >= PIECE_VALUE[P.SILVER]
+      ) {
+        commentaryTurn = { kind: 'counterattack', threatened, target: attacked };
+      } else if (acquiredAt && attacked && targetValue >= PIECE_VALUE[P.SILVER]) {
+        commentaryTurn = { kind: 'reentry', acquiredAt, target: attacked };
+      } else if (
+        capturesOnSquare === 3 &&
+        m.capturedPieceType &&
+        previousFrame.capture &&
+        previousFrame.capture !== pieceName(m.capturedPieceType)
+      ) {
+        commentaryTurn = { kind: 'exchange', previousCapture: previousFrame.capture };
+      }
+      // Each setup can land once per game. Replaying or seeking uses the same scene.
+      if (commentaryTurn && usedTurns.has(commentaryTurn.kind)) commentaryTurn = undefined;
+      if (commentaryTurn) usedTurns.add(commentaryTurn.kind);
+    }
+    if (feature || commentaryTurn) lastJoke = i;
     const priorMove = previousMove;
     previousMove = move;
     earlierUsi = entry.lastMoveUsi;
-    return {
+    const frame: Frame = {
       move,
       story,
+      commentaryTurn,
       tactic,
       threat,
       responses,
@@ -538,6 +581,8 @@ export function createMoveDescriber(initialSfen: string) {
         .join(' ・ '),
       end,
     };
+    previousFrame = frame;
+    return frame;
   };
 }
 

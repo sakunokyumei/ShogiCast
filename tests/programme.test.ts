@@ -25,8 +25,14 @@ describe('創作棋譜の通し実況', () => {
       expect(reel.length).toBeLessThanOrEqual(14);
       expect(reel).toEqual([...new Set(reel)].sort((a, b) => a - b));
       expect(frames.at(-1)?.mate).toBe(id !== 0);
+      let lastLaugh = -8;
       const text = frames.map((frame, i) => {
         const lines = studioDialogue(frames, scores, i + 1, 'tv', 'live');
+        if (lines.some((line) => line.delivery === 'laugh')) {
+          expect(frame.check || frame.defense || frame.mate).toBe(false);
+          expect(i - lastLaugh).toBeGreaterThanOrEqual(8);
+          lastLaugh = i;
+        }
         const t = lines.map((l) => l.text).join('');
         expect(t).toContain(frame.move);
         expect(t).not.toMatch(/undefined|null|王手です。どうしのぎますか？王手です。/);
@@ -35,6 +41,15 @@ describe('創作棋譜の通し実況', () => {
       });
       expect(text.at(-1)).toContain(frames.at(-1)!.end);
       if (id === 0) expect(text[16]).toContain('さっきの飛車');
+      if (id === 1) {
+        expect(text[25]).toContain('８四の飛車');
+        expect(text[25]).toContain('６六の角');
+        expect(text[41]).toContain('追っていた飛車');
+        expect(text[41]).toContain(frames[41].explanation);
+        expect(
+          studioDialogue(frames, scores, 26, 'tv', 'calm').every((line) => !line.delivery),
+        ).toBe(true);
+      }
       if (id === 2) {
         expect(text[30]).toContain('3手目に手に入れた角');
         expect(text[94]).toContain('91手目に手に入れた銀');
