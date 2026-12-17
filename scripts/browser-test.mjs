@@ -97,6 +97,7 @@ try {
   await page.click('#review-end');
   assert.match(await page.innerText('#review-caption'), /記録はここまで/);
   await page.click('#review-start');
+  await page.getByText('実況・表示の設定', { exact: true }).click();
   await page.selectOption('#review-speed', '5');
   await page.click('#review-play');
   await page.waitForFunction(() => Number(document.querySelector('#review-seek').value) >= 2);
@@ -172,6 +173,7 @@ try {
     '手合割：平手\n手数----指手---------消費時間--\n1 ７六歩(77)\n2 ３四歩(33)\n3 投了',
   );
   await page.click('#parse-kif-btn');
+  await page.getByText('実況・表示の設定', { exact: true }).click();
   await page.uncheck('#review-voice');
   await page.selectOption('#review-speed', '5');
   await page.click('#review-play');
@@ -195,9 +197,10 @@ try {
     };
     window.speechSynthesis.speak = (utter) => {
       window.spoken.push(utter.text);
-      setTimeout(() => utter.onend(), 25);
+      setTimeout(() => utter.onend?.(), 25);
     };
   });
+  await page.selectOption('#review-pacing', 'complete');
   await page.check('#review-voice');
   await page.click('#review-start');
   await page.click('#review-play');

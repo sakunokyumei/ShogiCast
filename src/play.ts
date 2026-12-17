@@ -1,5 +1,6 @@
 import { Color, Position } from 'tsshogi';
 import type { Evaluation } from './analysis';
+import { createMoveDescriber, type Frame } from './broadcast';
 import type { DeepResult } from './deep-search';
 import type { ShogiCastElement } from './element';
 import { type ModelHub, remoteAnalyze, remoteDeepSearch } from './model-client';
@@ -13,6 +14,7 @@ import {
   undoPlayMoves,
 } from './play-state';
 import { parseAndSanitizeGame } from './sanitizer';
+import { studioDialogue } from './studio-dialogue';
 import type { SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
 
@@ -55,8 +57,13 @@ export function createPlay(
   const reviewBtn = byId<HTMLButtonElement>('review');
   const openModelsBtn = byId<HTMLButtonElement>('open-models');
   const movesEl = byId('moves');
+  const commentaryMode = byId<HTMLSelectElement>('commentary');
+  const caption = byId('caption');
+  const audio = player.audioEngine;
 
   let state: PlayState = createPlayState();
+  let describeMove = createMoveDescriber(state.sfen);
+  let frames: Frame[] = [];
   let active = false;
   let flip = false;
   let epoch = 0;
@@ -144,6 +151,59 @@ export function createPlay(
   function renderAll() {
     renderBoard();
     renderControls();
+  }
+
+  function renderCommentary(speak = false) {
+    const mode = commentaryMode.value;
+    caption.hidden = mode === 'off';
+    caption.replaceChildren();
+    if (mode === 'off') return;
+    const lines = studioDialogue(frames, [], frames.length, player.cardData.persona, 'live');
+    if (!lines.length) {
+      caption.textContent = '着手すると、直前の一手を解説します。';
+      return;
+    }
+    for (const line of lines) {
+      const paragraph = document.createElement('p');
+      const label = document.createElement('strong');
+      label.textContent = line.speakerLabel;
+      paragraph.dataset.role = line.role;
+      paragraph.append(label, line.text);
+      caption.append(paragraph);
+    }
+    if (speak && mode === 'audio' && audio.hasVoice('ja')) {
+      player.removeAttribute('muted');
+      void audio.speakDialogue(lines, 'ja').catch(() => {});
+    }
+  }
+
+  function playMove(usi: string) {
+    const next = applyPlayMove(state, usi);
+    frames.push(
+      describeMove(
+        {
+          ply: state.movesUsi.length,
+          sfen: state.sfen,
+          lastMoveUsi: state.lastMove,
+          isCheck: Position.newBySFEN(state.sfen)!.checked,
+          nextActualMovesUsi: [usi],
+        },
+        next.sfen,
+        false,
+        next.status === 'playing'
+          ? undefined
+          : { reason: next.status === 'repetition' ? '千日手' : undefined },
+      ),
+    );
+    state = next;
+  }
+
+  function rewindCommentary() {
+    const timeline = parseAndSanitizeGame(toUsiRecord(state));
+    describeMove = createMoveDescriber(timeline.initialSfen);
+    frames = timeline.positions
+      .slice(0, -1)
+      .map((entry, i) => describeMove(entry, timeline.positions[i + 1].sfen));
   }
 
   function runBuiltinWorker(
@@ -235,7 +295,7 @@ export function createPlay(
     if (myEpoch !== epoch || !isAiTurn()) return;
 
     const chosenMove = (result?.best && legal.find((m) => m.usi === result.best)) || legal[0];
-    state = applyPlayMove(state, chosenMove.usi);
+    playMove(chosenMove.usi);
     player.audioEngine.playKomaSnap(chosenMove.promote || !!chosenMove.capturedPieceType);
 
     if (result) {
@@ -245,11 +305,16 @@ export function createPlay(
       lastEngineNote = `対戦相手: ${engineUsed}`;
     }
     renderAll();
+    renderCommentary(true);
   }
 
   function startNewGame(syncFlip = false) {
     stopAi();
     state = createPlayState();
+    describeMove = createMoveDescriber(state.sfen);
+    frames = [];
+    audio.stopSpeech();
+    renderCommentary();
     lastEngineNote = '';
     if (syncFlip) {
       flip = opponentMode() === 'ai' && humanSide() === Color.WHITE;
@@ -259,16 +324,17 @@ export function createPlay(
   }
 
   player.addEventListener('sc-play-move', (e) => {
-    if (!active || state.status !== 'playing') return;
+    if (!active || state.status !== 'playing' || isAiTurn()) return;
     const usi = (e as CustomEvent<{ usi: string }>).detail?.usi;
     if (!usi) return;
     try {
-      state = applyPlayMove(state, usi);
+      playMove(usi);
     } catch {
       renderAll();
       return;
     }
     renderAll();
+    renderCommentary(true);
     if (isAiTurn()) void requestAiMove();
   });
 
@@ -287,6 +353,9 @@ export function createPlay(
       else popCount = state.turn === humanSide() ? Math.min(2, state.movesUsi.length) : 1;
     }
     state = undoPlayMoves(state, popCount);
+    audio.stopSpeech();
+    rewindCommentary();
+    renderCommentary();
     lastEngineNote = '';
     renderAll();
     if (isAiTurn()) void requestAiMove();
@@ -302,6 +371,7 @@ export function createPlay(
     stopAi();
     const loser = opponentMode() === 'ai' ? humanSide() : state.turn;
     state = resignPlay(state, loser);
+    audio.stopSpeech();
     renderAll();
   };
 
@@ -345,6 +415,10 @@ export function createPlay(
     }
   };
 
+  commentaryMode.onchange = () => {
+    audio.stopSpeech();
+    renderCommentary();
+  };
   sideSel.onchange = () => startNewGame(true);
   levelSel.onchange = () => renderControls();
 
@@ -352,11 +426,13 @@ export function createPlay(
     activate() {
       active = true;
       renderAll();
+      renderCommentary();
       if (isAiTurn()) void requestAiMove();
     },
     deactivate() {
       if (!active) return;
       active = false;
+      audio.stopSpeech();
       stopAi();
     },
     syncModels() {

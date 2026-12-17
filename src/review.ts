@@ -1,10 +1,12 @@
 import { formatMove, Position } from 'tsshogi';
 import type { Evaluation } from './analysis';
-import { describeGame, type Frame, judgement } from './broadcast';
+import { describeGame, type Frame, judgement, replyConsequence } from './broadcast';
 import type { DeepResult } from './deep-search';
 import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
 import { type ModelHub, remoteAnalyze, remoteCommentary, remoteDeepSearch } from './model-client';
+import { isHirate } from './opening';
+import { broadcastTiming, countdownLabel, moveTimeLabel, quietOpening } from './review-timing';
 import { studioDialogue, type Tone } from './studio-dialogue';
 import { transcript } from './transcript';
 import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
@@ -27,6 +29,8 @@ export function createReview(
   const digest = el<HTMLButtonElement>('digest');
   let programme: number[] | undefined;
   const scene = el<HTMLButtonElement>('scene');
+  const pacing = el<HTMLSelectElement>('pacing');
+  const replayClock = el('clock');
   const speed = el<HTMLSelectElement>('speed'),
     play = el<HTMLButtonElement>('play');
   const list = el('list'),
@@ -42,6 +46,10 @@ export function createReview(
     epoch = 0,
     timer = 0,
     previous = 0;
+  let clockUpdate = 0;
+  let recordedDeadline: number | undefined;
+  let pausedRemaining: number | undefined;
+  let hasRecordedTimes = false;
   let variation = 0;
   let actualVariation = false;
   let deepWorker: Worker | undefined;
@@ -202,6 +210,9 @@ export function createReview(
     singlePlayback = false;
     epoch++;
     clearTimeout(timer);
+    clearInterval(clockUpdate);
+    recordedDeadline = pausedRemaining = undefined;
+    replayClock.hidden = true;
     audio.stopSpeech();
     listen.textContent = 'この手だけ聴く';
     play.textContent = n === frames.length ? '↺ 最初から' : '▶ 再生';
@@ -308,6 +319,10 @@ export function createReview(
       tone.value,
       a?.score ?? null,
       a?.loss ?? null,
+      a?.best,
+      a?.replyUsi,
+      a?.actualMateDistance,
+      a?.bestMateDistance,
     ]);
   }
 
@@ -344,7 +359,11 @@ export function createReview(
     const cached = commentaryCache.get(key);
     if (cached) return Promise.resolve(cached);
     const a = scores[ply - 1];
-    const recentMoves = frames.slice(Math.max(0, ply - 5), ply).map((x) => x.move);
+    const recentMoves = frames.slice(Math.max(0, ply - 5), ply - 1).map((x) => x.move);
+    const fact = a && a.loss >= 300 ? replyConsequence(f, a)?.text : undefined;
+    const positionFacts = [f.explanation, f.story?.[1], fact, f.end].filter(
+      (text): text is string => !!text,
+    );
     return remoteCommentary(
       hub!.endpoint,
       modelId,
@@ -358,6 +377,7 @@ export function createReview(
         tone: tone.value as Tone,
         ...(f.theme ? { theme: f.theme } : {}),
         recentMoves,
+        positionFacts,
         ...(a
           ? {
               evaluation: {
@@ -425,7 +445,7 @@ export function createReview(
   }
 
   function important(i: number) {
-    return frames[i].important || !!judgement(scores[i]);
+    return !!frames[i]?.important || !!judgement(scores[i]);
   }
 
   function renderRow(i: number) {
@@ -541,20 +561,160 @@ export function createReview(
     })();
   }
 
-  function show(ply: number, autoplay = false, once = false, reel?: number[]) {
+  function openingQuiet(ply: number) {
+    return quietOpening(
+      frames[ply - 1],
+      ply,
+      isHirate(game!.initialSfen),
+      scores[ply - 1],
+      game!.positions[ply + 1]?.lastMoveElapsedMs,
+    );
+  }
+
+  function markSpeaking(index: number) {
+    el('caption')
+      .querySelectorAll('p')
+      .forEach((p, i) => (p.dataset.speaking = String(i === index)));
+  }
+
+  function readingTime(lines: DialogueLine[]) {
+    return Math.max(
+      important(n - 1) ? 6400 : 3200,
+      lines.reduce((ms, line) => ms + line.text.length * 105, 0),
+    );
+  }
+
+  function speechTimeout(lines: DialogueLine[]) {
+    return (
+      Math.max(18000, lines.map((l) => l.text).join('').length * 420) +
+      (audio.localStudio ? 25000 * lines.length : 0)
+    );
+  }
+
+  function currentRemaining() {
+    return recordedDeadline === undefined
+      ? pausedRemaining
+      : Math.max(0, recordedDeadline - performance.now());
+  }
+
+  function showClock(left: number, paused = false) {
+    replayClock.hidden = false;
+    replayClock.textContent =
+      (paused ? '一時停止 · 残り ' : '次の着手まで ') + countdownLabel(left);
+  }
+
+  function playBroadcast(
+    next: number,
+    quiet: boolean,
+    lines: DialogueLine[],
+    shownAt: number,
+    remaining?: number,
+  ) {
+    const id = epoch;
+    const frame = frames[n - 1];
+    const nextExists = next <= frames.length;
+    const timing = broadcastTiming(
+      game!.positions[next]?.lastMoveElapsedMs,
+      frame?.responses === 1,
+      quiet,
+      readingTime(lines),
+      Number(speed.value),
+    );
+    const delay = timing.recorded ? (remaining ?? timing.delay) : timing.delay;
+    if (hub?.activeCommentary && nextExists && delay > 1000 && !openingQuiet(next)) {
+      prefetchAbort = new AbortController();
+      void fetchCommentary(next, prefetchAbort.signal);
+    }
+    if (voice.checked && n) audio.playKomaSnap(!quiet && important(n - 1));
+    const advance = (interrupted = false) => {
+      if (id !== epoch) return;
+      if (nextExists) show(next, true, false, undefined, { interrupted });
+      else stop();
+    };
+    const voiceAvailable = voice.checked && audio.hasVoice('ja');
+    const spoken = !quiet && voiceAvailable && (!timing.recorded || delay >= 700);
+    let arrived = false;
+    let done = false;
+    let lastLine = -1;
+    const interrupt = nextExists && timing.canInterrupt;
+
+    if (timing.recorded) {
+      const deadline = (recordedDeadline = shownAt + delay);
+      const update = () => showClock(deadline - performance.now());
+      const waitForMove = () => {
+        const left = deadline - performance.now();
+        // Long records can exceed the native setTimeout range.
+        if (left > 0) timer = window.setTimeout(waitForMove, Math.min(left, 2147483647));
+        else advance(!done && lastLine >= 0);
+      };
+      update();
+      clockUpdate = window.setInterval(update, 250);
+      timer = window.setTimeout(waitForMove, Math.min(deadline - performance.now(), 2147483647));
+    } else {
+      timer = window.setTimeout(() => {
+        arrived = true;
+        if (!spoken || done || (interrupt && lastLine === -1)) advance();
+        else if (interrupt) {
+          // Recorded arrivals have fixed deadlines. In the absence of times, allow a short pause.
+          timer = window.setTimeout(() => advance(true), 1400);
+        } else timer = window.setTimeout(advance, speechTimeout(lines));
+      }, delay);
+    }
+    if (!spoken) {
+      if (!quiet && voice.checked && !voiceAvailable)
+        el('theme').textContent += '　端末の日本語音声がないため字幕で表示します。';
+      return;
+    }
+    const finished = () => {
+      if (id !== epoch) return;
+      done = true;
+      markSpeaking(-1);
+      if (arrived) advance(interrupt && lastLine >= 0 && lastLine < lines.length - 1);
+    };
+    void audio
+      .speakDialogue(
+        lines,
+        'ja',
+        (index) => {
+          if (id !== epoch) return;
+          markSpeaking(index);
+          if (index < 0) return;
+          lastLine = index;
+          if (audio.localStudio && index === lines.length - 1 && nextExists && !openingQuiet(next))
+            audio.prepareNext(cachedOrBuiltinDialogue(next)[0]);
+        },
+        () =>
+          !(interrupt && arrived) &&
+          (recordedDeadline === undefined || performance.now() < recordedDeadline),
+      )
+      .then(finished, finished);
+  }
+
+  function show(
+    ply: number,
+    autoplay = false,
+    once = false,
+    reel?: number[],
+    transition?: { interrupted?: boolean; remaining?: number },
+  ) {
     if (!game || panel.hidden) return;
+    const interrupted = transition?.interrupted;
     if (!batch && (ply !== n || autoplay)) endDeep();
     variation = 0;
     el('compare').textContent = 'AIの手順を盤上で見る';
     el('actual').textContent = '本譜からの読み筋';
-    stop(autoplay && playing && !once && (ply === n + 1 || !!reel));
+    stop(!interrupted && autoplay && playing && !once && (ply === n + 1 || !!reel));
     programme = reel;
     const next = reel?.find((p) => p > ply) ?? ply + 1;
     if (reel) digest.textContent = '■ 見どころを停止';
     n = Math.min(frames.length, Math.max(0, ply));
     seek.value = String(n);
     const entry = game.positions[n];
+    const moveTime = el('move-time');
+    moveTime.textContent = moveTimeLabel(entry.lastMoveElapsedMs);
+    moveTime.hidden = !moveTime.textContent;
     player.showReviewPosition(entry.sfen, entry.lastMoveUsi, flip.checked);
+    const shownAt = performance.now();
     el('title').textContent =
       (reel ? '見どころ ' + (reel.indexOf(n) + 1) + ' / ' + reel.length + '　' : '一局解説　') +
       n +
@@ -571,7 +731,34 @@ export function createReview(
     list.scrollTop = row
       ? row.offsetTop - list.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2
       : 0;
-    let lines = caption();
+    const broadcast = autoplay && !once && !reel && pacing.value === 'broadcast';
+    const quiet = broadcast && (!n || (!interrupted && openingQuiet(n)));
+    el('speed-label').textContent = pacing.value === 'complete' ? '再生間隔' : '記録のない手の速さ';
+    el('pacing-hint').textContent =
+      pacing.value === 'complete'
+        ? 'すべての手を、解説が終わるまで表示します。'
+        : hasRecordedTimes
+          ? '記録された消費時間で進みます。時間のない手は局面に応じて進みます。'
+          : '消費時間の記録がないため、局面に応じた間で進みます。';
+    let lines: DialogueLine[] = [];
+    if (quiet) {
+      setCaptionStatus();
+      el('caption').textContent = frames[n - 1]?.move ?? '開始局面です。';
+    } else {
+      lines = caption();
+      if (interrupted && lines.length) {
+        const text = 'おっと、指しました。';
+        const [first, ...rest] = lines;
+        lines = renderLines([
+          {
+            ...first,
+            text: text + first.text,
+            speechText: text + (first.speechText ?? first.text),
+          },
+          ...rest,
+        ]);
+      }
+    }
     analysisText();
     if (!autoplay) {
       play.textContent = n === frames.length && n > 1 ? '↺ 最初から' : '▶ 再生';
@@ -582,6 +769,10 @@ export function createReview(
     singlePlayback = once;
     play.textContent = 'Ⅱ 一時停止';
     if (once) listen.textContent = '■ 読み上げ停止';
+    if (broadcast) {
+      playBroadcast(next, quiet, lines, shownAt, transition?.remaining);
+      return;
+    }
     const id = epoch;
     const startPlayback = async () => {
       if (hub?.activeCommentary && n > 0) {
@@ -622,25 +813,15 @@ export function createReview(
         if (once || n >= frames.length) stop();
         else show(next, true, false, reel);
       };
-      const delay =
-        Math.max(
-          important(n - 1) ? 6400 : 3200,
-          lines.reduce((ms, line) => ms + line.text.length * 105, 0),
-        ) / Number(speed.value);
+      const delay = readingTime(lines) / Number(speed.value);
       if (spoken) {
-        timer = window.setTimeout(
-          advance,
-          Math.max(18000, lines.map((l) => l.text).join('').length * 420) +
-            (audio.localStudio ? 25000 * lines.length : 0),
-        );
+        timer = window.setTimeout(advance, speechTimeout(lines));
         void audio
           .speakDialogue(lines, 'ja', (idx) => {
             if (id !== epoch) return;
             if (audio.localStudio && !once && idx === lines.length - 1 && n < frames.length)
               audio.prepareNext(cachedOrBuiltinDialogue(next)[0]);
-            el('caption')
-              .querySelectorAll('p')
-              .forEach((p, i) => (p.dataset.speaking = String(i === idx)));
+            markSpeaking(idx);
           })
           .then(() => {
             if (id !== epoch) return;
@@ -756,11 +937,17 @@ export function createReview(
     else el('theme').textContent = 'この棋譜には掛け合いの場面がありません。';
   };
   play.onclick = () => {
-    if (playing) show(n);
-    else {
-      if (voice.checked) player.removeAttribute('muted');
-      show(n === frames.length || n === 0 ? 1 : n, true);
+    const remaining = currentRemaining();
+    if (playing) {
+      show(n);
+      pausedRemaining = remaining;
+      if (remaining !== undefined) showClock(remaining, true);
+      return;
     }
+    if (voice.checked) player.removeAttribute('muted');
+    const first =
+      pacing.value === 'broadcast' && game?.positions[1]?.lastMoveElapsedMs !== undefined ? 0 : 1;
+    show(n === frames.length || n === 0 ? first : n, true, false, undefined, { remaining });
   };
   el('start').onclick = () => show(0);
   el('end').onclick = () => show(frames.length);
@@ -776,10 +963,18 @@ export function createReview(
   };
   seek.oninput = () => show(Number(seek.value));
   chart.onclick = (e) => show(Math.ceil((e.offsetX / chart.clientWidth) * frames.length));
-  for (const input of [style, tone, flip, voice, speed])
+  for (const input of [style, tone, flip, voice, speed, pacing])
     input.onchange = () => {
       if (voice.checked && playing) player.removeAttribute('muted');
-      show(n, playing && !singlePlayback, false, programme);
+      const continuePlaying = playing && !singlePlayback;
+      const remaining = pacing.value === 'broadcast' ? currentRemaining() : undefined;
+      show(n, continuePlaying && (n > 0 || pacing.value === 'broadcast'), false, programme, {
+        remaining,
+      });
+      if (!continuePlaying && remaining !== undefined) {
+        pausedRemaining = remaining;
+        showClock(remaining, true);
+      }
     };
   return {
     reset,
@@ -809,7 +1004,8 @@ export function createReview(
       game = t;
       frames = describeGame(t);
       estimate();
-      n = 1;
+      hasRecordedTimes = t.positions.some((entry) => entry.lastMoveElapsedMs !== undefined);
+      n = t.positions[1].lastMoveElapsedMs !== undefined ? 0 : 1;
       previous = 0;
       seek.max = String(frames.length);
       voice.checked = !audio.muted;

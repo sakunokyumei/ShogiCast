@@ -32,13 +32,11 @@ export function decodeRecordBuffer(buffer: ArrayBuffer | Uint8Array): string {
   }
 }
 
-function parseToRecord(rawText: string): ShogiRecord {
-  const trimmed = rawText.trim();
+function parseToRecord(trimmed: string, format: RecordFormatType): ShogiRecord {
   if (!trimmed) {
     throw new Error('棋譜テキストが空です。 / Record text is empty.');
   }
 
-  const format = detectRecordFormat(trimmed);
   let result: ShogiRecord | Error;
 
   switch (format) {
@@ -85,6 +83,38 @@ function parseToRecord(rawText: string): ShogiRecord {
     throw new Error('指し手を読み取れません。棋譜の形式を確認してください。');
   }
   return result;
+}
+
+// tsshogi returns zero for both omitted times and explicit zero-second moves.
+function recordedZeroTimes(text: string, format: RecordFormatType): Set<number> {
+  const plies = new Set<number>();
+  if (format === RecordFormatType.KIF) {
+    const main = text.split(/^\s*変化[：:]/m, 1)[0];
+    for (const match of main.matchAll(/^[ \t　]*(\d+)[ \t　]+[^\r\n]*\( *0+:0+\/[0-9: ]*\)/gm))
+      plies.add(Number(match[1]));
+  } else if (format === RecordFormatType.CSA) {
+    let ply = 0;
+    for (const line of text.split(/\r?\n/)) {
+      if (/^[/'%]/.test(line)) {
+        if (!line.startsWith("'")) break;
+        continue;
+      }
+      for (const field of line.split(',')) {
+        if (/^[+-]\d{4}[A-Z]{2}/.test(field)) ply++;
+        else if (/^T0+(?:\.0+)?$/.test(field)) plies.add(ply);
+      }
+    }
+  } else if (format === RecordFormatType.JKF) {
+    const { moves } = JSON.parse(text) as {
+      moves?: Array<{ move?: unknown; time?: { now?: unknown } }>;
+    };
+    moves
+      ?.filter((entry) => entry.move)
+      .forEach((entry, i) => {
+        if (entry.time?.now) plies.add(i + 1);
+      });
+  }
+  return plies;
 }
 
 function kingDistance(a: Square, b: Square): number {
@@ -183,8 +213,10 @@ export function parseAndSanitizeGame(
     MAX_GAME_BYTES
   )
     throw Error('棋譜は8 MiB以下にしてください。');
-  const text = typeof input === 'string' ? input : decodeRecordBuffer(input);
-  const rawRecord = parseToRecord(text);
+  const text = (typeof input === 'string' ? input : decodeRecordBuffer(input)).trim();
+  const format = detectRecordFormat(text);
+  const rawRecord = parseToRecord(text, format);
+  const zeroTimes = recordedZeroTimes(text, format);
 
   // Extract ONLY bare board SFENs and USI moves; metadata & comments are never copied.
   const initialSfen = rawRecord.initialPosition.sfen;
@@ -220,6 +252,11 @@ export function parseAndSanitizeGame(
   for (let i = 0; i <= totalPlies; i++) {
     const sfen = replay.sfen;
     const lastMoveUsi = i > 0 ? usiHistory[i - 1] : undefined;
+    const elapsed = Math.round(moveNodes[i - 1]?.elapsedMs);
+    const lastMoveElapsedMs =
+      Number.isSafeInteger(elapsed) && (elapsed > 0 || (elapsed === 0 && zeroTimes.has(i)))
+        ? elapsed
+        : undefined;
     const nextActualMovesUsi = usiHistory.slice(i, i + 3);
     const isCheck = replay.checked;
 
@@ -227,6 +264,7 @@ export function parseAndSanitizeGame(
       ply: i,
       sfen,
       lastMoveUsi,
+      ...(lastMoveElapsedMs === undefined ? {} : { lastMoveElapsedMs }),
       nextActualMovesUsi,
       isCheck,
     });

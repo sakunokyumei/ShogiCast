@@ -1,6 +1,5 @@
-import { PieceType as P, Position, Square } from 'tsshogi';
 import type { Evaluation } from './analysis';
-import { commentary, type Frame } from './broadcast';
+import { commentary, type Frame, replyConsequence } from './broadcast';
 import { PERSONAS } from './commentary';
 import { toSpokenShogiJapanese } from './pronunciation';
 import type { DialogueLine, PersonaId } from './types';
@@ -32,13 +31,9 @@ function exposed(frame: Frame, a: Score) {
     mating(a)
   )
     return;
-  const pos = Position.newBySFEN(frame.sfenAfter)!;
-  const m = pos.createMoveByUSI(a.replyUsi);
-  if (!m || !(m.from instanceof Square) || !pos.doMove(m)) return;
-  const piece =
-    m.capturedPieceType === P.ROOK ? '飛車' : m.capturedPieceType === P.BISHOP ? '角' : undefined;
-  if (!piece || pos.board.hasPower(m.to, pos.color)) return;
-  return { piece, reply: a.reply, square: m.to.usi };
+  const reply = replyConsequence(frame, a);
+  if (!reply?.piece || reply.recapture || !['飛車', '角'].includes(reply.piece)) return;
+  return { piece: reply.piece, reply: reply.label, square: reply.square };
 }
 
 function sharpAt(frames: Frame[], scores: Score[], i: number, tone: Tone) {
@@ -164,7 +159,7 @@ export function studioDialogue(
     hot = persona === 'hot';
   const prior = sharpAt(frames, scores, i - 1, tone);
   if (prior && !lesson) {
-    const taken = frame.usi.slice(2, 4) === prior.square;
+    const taken = frame.usi.slice(2, 4) === prior.square && frame.capture === prior.piece;
     if (taken)
       return [
         host(intro + 'やっぱり、' + prior.piece + 'を取りましたね。'),
@@ -226,7 +221,7 @@ export function studioDialogue(
   if (frame.end) {
     const turn = frames
       .slice(0, i)
-      .findIndex((f) => f.feature === 'sidePawn' || f.feature === 'fork');
+      .findIndex((f) => f.feature === 'sidePawn' || f.feature === 'fork' || f.tactic);
     if (turn >= 0 && i - turn >= 5)
       return [
         ...base,
@@ -239,7 +234,9 @@ export function studioDialogue(
             'ですね。' +
             (frames[turn].feature === 'sidePawn'
               ? '横歩を取ったあと、飛車がどこへ動いたか。そこをもう一度追ってみてください。'
-              : '両取りにどう応じたか、盤面を戻して見てみましょう。'),
+              : frames[turn].tactic
+                ? frames[turn].tactic[1] + '相手がどう応じたか、見てみましょう。'
+                : '両取りにどう応じたか、盤面を戻して見てみましょう。'),
           'quiet',
           280,
         ),
@@ -304,6 +301,9 @@ export function studioDialogue(
         ];
     }
   }
+
+  if (frame.tactic && (!a || a.loss < 300))
+    return [host(intro + frame.tactic[0]), pro(frame.tactic[1])];
 
   if (!a || a.loss < 300) {
     if (
@@ -388,6 +388,7 @@ export function studioDialogue(
         pro('ここで' + a.reply + 'と来たらどうするか。少し先まで読んでみたいところです。'),
       ];
     }
+    const consequence = replyConsequence(frame, a)?.text;
     const alternative = a.bestText + (a.bestReply ? '、それに' + a.bestReply : '');
     if (scores.slice(Math.max(0, i - 7), i).some((s) => s && s.loss >= 300))
       return [
@@ -404,14 +405,7 @@ export function studioDialogue(
           : '先生ならどう指しました？';
     return [
       host(intro + q),
-      pro(
-        (lesson ? '一緒に考えましょう。' : '私が気になるのは、') +
-          '本譜に' +
-          a.reply +
-          'と来る順です。',
-        'quiet',
-        210,
-      ),
+      pro(consequence ?? '私が気になるのは、本譜に' + a.reply + 'と来る順です。', 'quiet', 210),
       host('では、代わりに何を？'),
       pro(alternative + '。この順と比べたいですね。' + frame.explanation),
     ];

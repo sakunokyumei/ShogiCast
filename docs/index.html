@@ -324,14 +324,26 @@
     .review input[type=range] { margin:0; width:100%; }
     .review button:disabled { opacity:.45; cursor:default; }
     .review .action-btn { padding:7px 10px; }
-    #review-caption { background:#172436; color:white; padding:14px; border-radius:10px; font-size:.91rem; line-height:1.75; }
-    #review-caption strong { margin-right:.6em; color:#7dd3fc; font-size:.78rem; }
-    #review-caption p[data-role=listener] strong { color:#fda4ba; }
-    #review-caption p[data-speaking=true] strong { text-decoration:underline; text-underline-offset:4px; }
+    .commentary-caption { background:#172436; color:white; padding:14px; border-radius:10px; font-size:.91rem; line-height:1.75; overflow-wrap:anywhere; }
+    .commentary-caption p { margin:0; }
+    .commentary-caption strong { margin-right:.6em; color:#7dd3fc; font-size:.78rem; }
+    .commentary-caption p[data-role=listener] strong { color:#fda4ba; }
+    .commentary-caption p[data-speaking=true] strong { text-decoration:underline; text-underline-offset:4px; }
+    .commentary-caption p + p { margin-top:6px; }
+    .commentary-caption p[data-speaking=true] { color:#ffe09a; }
     .review-performance { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
     .review-performance button { font-size:.77rem; }
-    #review-caption p + p { margin-top:6px; }
-    #review-caption p[data-speaking=true] { color:#ffe09a; }
+    .review-playback { display:grid; gap:8px; }
+    .review-playback .transport { display:grid; grid-template-columns:1fr 1fr minmax(6.25rem,1.5fr) 1fr 1fr; }
+    .review-playback .transport button { min-height:38px; padding-inline:4px; }
+    .review-settings .replay-mode { font-weight:700; }
+    .workspace-details { border-top:1px solid var(--page-border); padding-top:8px; min-width:0; }
+    .workspace-details summary { width:fit-content; cursor:pointer; font-size:.85rem; font-weight:700; padding:5px 0; }
+    .workspace-details .review-settings,.workspace-details .play-controls { margin-top:6px; }
+    .review-time-row { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center; font-variant-numeric:tabular-nums; }
+    #review-clock { color:var(--page-accent); font-weight:700; }
+    #review-pacing-hint { line-height:1.5; }
+    #review-theme:empty { display:none; }
     #review-theme { font-weight:600; color:var(--page-accent); font-size:.85rem; }
     #review-ai { background:var(--page-bg); border-radius:10px; padding:12px; font-size:.85rem; }
     #review-deep-options { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:9px 0 5px; }
@@ -353,11 +365,14 @@
     .mode-tab { font:inherit; font-size:.86rem; font-weight:700; padding:7px 14px; border-radius:999px; border:1px solid var(--page-border); background:var(--surface-bg); color:var(--page-fg); cursor:pointer; }
     .mode-tab[aria-selected="true"] { background:#126353; color:#fff; border-color:#126353; }
     .play-panel { display:grid; gap:12px; }
+    #play-caption { margin-top:8px; }
+    body:not([data-mode="play"]) #play-caption { display:none; }
     .play-panel button:disabled { opacity:.45; cursor:default; }
     .play-status-box { background:var(--page-bg); border-radius:10px; padding:10px 12px; display:grid; gap:3px; }
     #play-status { font-weight:700; font-size:.92rem; }
     #play-eval { font-size:.78rem; color:var(--page-muted); overflow-wrap:anywhere; }
     .play-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .play-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
     .play-controls label { margin:0; display:inline-flex; align-items:center; gap:4px; font-size:.78rem; }
     .play-controls select { width:auto; max-width:100%; padding:5px 8px; font-size:.8rem; }
     #play-moves { max-height:150px; overflow:auto; background:var(--page-bg); border-radius:10px; padding:10px; display:flex; flex-wrap:wrap; gap:6px 10px; font-size:.8rem; }
@@ -464,6 +479,7 @@
     <!-- 1. Live Interactive Broadcast Card / Board -->
     <section class="viewer" aria-label="将棋盤">
       <shogi-cast id="main-card-player" creator-url="./"></shogi-cast>
+      <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
     </section>
 
     <section id="play-panel" class="studio-box play-panel" aria-label="対局">
@@ -475,99 +491,133 @@
         <span id="play-status" role="status" aria-live="polite">0手完了 · あなたの番（▲先手）</span>
         <small id="play-eval">対戦相手: 内蔵AI</small>
       </div>
-      <div class="play-controls">
-        <label>対戦<select id="play-opponent" aria-label="対戦方式">
-          <option value="ai" selected>AIと対局</option>
-          <option value="pvp">2人で指す（交互）</option>
-        </select></label>
-        <label>手番<select id="play-side" aria-label="あなたの手番">
-          <option value="black" selected>▲先手</option>
-          <option value="white">△後手</option>
-        </select></label>
-        <label>強さ<select id="play-level" aria-label="AIの強さ">
-          <option value="entry">はや指し</option>
-          <option value="easy" selected>ふつう (0.5秒)</option>
-          <option value="medium">しっかり (1.5秒)</option>
-          <option value="hard">じっくり (3秒)</option>
-        </select></label>
-        <button type="button" class="pill-btn" id="play-open-models">ローカルモデル</button>
-      </div>
-      <div class="btn-row">
+      <div class="play-actions">
         <button type="button" class="action-btn" id="play-undo" disabled>待った</button>
-        <button type="button" class="action-btn" id="play-flip">反転</button>
+        <button type="button" class="action-btn" id="play-flip">盤面を反転</button>
         <button type="button" class="action-btn" id="play-resign">投了</button>
-        <button type="button" class="action-btn" id="play-copy-usi" disabled>USIコピー</button>
       </div>
-      <button type="button" class="action-btn primary" id="play-review" disabled>この対局を感想戦（一局解説）する</button>
+      <div class="play-controls">
+        <label>対局の実況<select id="play-commentary">
+          <option value="off">オフ</option>
+          <option value="captions">字幕</option>
+          <option value="audio">音声と字幕</option>
+        </select></label>
+      </div>
       <div id="play-moves" aria-label="対局の指し手"></div>
+      <div class="play-actions">
+        <button type="button" class="action-btn primary" id="play-review" disabled>この対局を振り返る</button>
+        <button type="button" class="pill-btn" id="play-copy-usi" disabled>棋譜をコピー（USI）</button>
+      </div>
+      <details class="workspace-details" open>
+        <summary>対局設定</summary>
+        <div class="play-controls">
+          <label>対戦<select id="play-opponent" aria-label="対戦方式">
+            <option value="ai" selected>AIと対局</option>
+            <option value="pvp">2人で指す（交互）</option>
+          </select></label>
+          <label>手番<select id="play-side" aria-label="あなたの手番">
+            <option value="black" selected>▲先手</option>
+            <option value="white">△後手</option>
+          </select></label>
+          <label>強さ<select id="play-level" aria-label="AIの強さ">
+            <option value="entry">はや指し</option>
+            <option value="easy" selected>ふつう (0.5秒)</option>
+            <option value="medium">しっかり (1.5秒)</option>
+            <option value="hard">じっくり (3秒)</option>
+          </select></label>
+          <button type="button" class="pill-btn" id="play-open-models">ローカルモデル</button>
+        </div>
+      </details>
     </section>
 
     <section id="review" class="review" hidden aria-label="一局解説">
       <div class="review-head">
         <h2 id="review-title">一局解説</h2>
-        <button class="action-btn" id="review-exit">この手をカードにする</button>
+        <button class="pill-btn" id="review-close">読み込みに戻る</button>
       </div>
-      <div class="transport">
-        <button class="action-btn" id="review-start">初期</button>
-        <button class="action-btn" id="review-prev">前へ</button>
-        <button class="action-btn primary" id="review-play">▶ 再生</button>
-        <button class="action-btn" id="review-next">次へ</button>
-        <button class="action-btn" id="review-end">最終</button>
+      <div class="review-playback" role="group" aria-label="再生">
+        <div class="transport">
+          <button class="action-btn" id="review-start" aria-label="開始局面へ">初期</button>
+          <button class="action-btn" id="review-prev" aria-label="前の手">前へ</button>
+          <button class="action-btn primary" id="review-play">▶ 再生</button>
+          <button class="action-btn" id="review-next" aria-label="次の手">次へ</button>
+          <button class="action-btn" id="review-end" aria-label="最終局面へ">最終</button>
+        </div>
+        <input id="review-seek" type="range" min="0" value="0" aria-label="解説する手数">
+        <div class="review-time-row">
+          <small id="review-move-time" hidden></small>
+          <small id="review-clock" hidden></small>
+        </div>
+        <div class="review-settings">
+          <label class="replay-mode">再生方法<select aria-label="実況の進行" id="review-pacing" aria-describedby="review-pacing-hint">
+            <option value="broadcast">中継テンポ</option><option value="complete">全手解説</option>
+          </select></label>
+          <label><input type="checkbox" id="review-voice" checked>音声</label>
+        </div>
+        <small id="review-pacing-hint"></small>
       </div>
-      <input id="review-seek" type="range" min="0" value="0" aria-label="解説する手数">
+      <p id="review-theme"></p>
       <small id="review-caption-status" class="caption-status" hidden aria-live="polite"></small>
-      <div id="review-caption" aria-live="polite"></div>
+      <div id="review-caption" class="commentary-caption" aria-live="polite"></div>
       <div class="review-performance">
         <button class="pill-btn" id="review-listen">この手だけ聴く</button>
         <button class="pill-btn" id="review-digest">▶ 見どころ再生</button>
-        <button class="pill-btn" id="review-scene">次の掛け合いへ</button>
+        <button class="pill-btn" id="review-key">次の見どころへ</button>
       </div>
-      <div class="review-settings">
-        <select aria-label="一局解説のスタイル" id="review-style">
-          <option value="tv">大盤解説</option><option value="study">控室検討</option>
-          <option value="hot">熱血実況</option><option value="class">将棋教室</option>
-        </select>
-          <select aria-label="実況の口調" id="review-tone">
+      <details class="workspace-details">
+        <summary>実況・表示の設定</summary>
+        <div class="review-settings">
+          <label>解説役<select aria-label="一局解説のスタイル" id="review-style">
+            <option value="tv">大盤解説</option><option value="study">控室検討</option>
+            <option value="hot">熱血実況</option><option value="class">将棋教室</option>
+          </select></label>
+          <label>口調<select aria-label="実況の口調" id="review-tone">
             <option value="live">笑いあり</option><option value="spicy">辛口・笑いあり</option>
             <option value="calm">落ち着いた解説</option>
-          </select>
-          <select aria-label="再生間隔" id="review-speed">
-          <option value="1">標準</option><option value="2">速め</option><option value="5">早送り</option>
-        </select>
-        <label><input type="checkbox" id="review-voice" checked>音声</label>
-        <label><input type="checkbox" id="review-flip">反転</label>
-      </div>
-      <p id="review-theme"></p>
-      <div id="review-ai">
-        <div id="review-model-bar" class="review-model-bar">
-          <span id="review-model-summary">思考: 内蔵</span>
-          <label id="review-engine-wrap" hidden>思考<select id="review-engine-select" aria-label="思考モデル"></select></label>
-          <label id="review-commentary-wrap" hidden>解説<select id="review-commentary-select" aria-label="解説モデル"></select></label>
-          <button type="button" id="review-open-models" class="pill-btn">ローカルモデル接続</button>
+          </select></label>
+          <label><span id="review-speed-label">記録のない手の速さ</span><select aria-labelledby="review-speed-label" id="review-speed">
+            <option value="1">標準</option><option value="2">速め</option><option value="5">早送り</option>
+          </select></label>
+          <label><input type="checkbox" id="review-flip">盤面を反転</label>
+          <button class="pill-btn" id="review-scene">次の掛け合いへ</button>
         </div>
-        <div class="review-head"><strong id="review-score"></strong><small id="review-progress"></small></div>
-        <canvas id="review-chart" width="960" height="140" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
-        <p id="review-best"></p>
-        <button id="review-compare" class="pill-btn" hidden>AIの手順を盤上で見る</button>
-        <button id="review-actual" class="pill-btn" hidden>本譜からの読み筋</button>
-        <div id="review-deep-options">
-          <select id="review-budget" aria-label="1局面の思考時間">
-            <option value="1000">1秒 / 手</option><option value="5000" selected>5秒 / 手</option>
-            <option value="15000">15秒 / 手</option><option value="60000">60秒 / 手</option>
-          </select>
-          <button class="action-btn primary" id="review-deep">この手を深読み</button>
-          <button class="pill-btn" id="review-deep-all">全手を深読み</button>
-          <button class="pill-btn" id="review-deep-stop" hidden>停止</button>
+      </details>
+      <details class="workspace-details" open>
+        <summary>局面の解析</summary>
+        <div id="review-ai">
+          <div id="review-model-bar" class="review-model-bar">
+            <span id="review-model-summary">思考: 内蔵</span>
+            <label id="review-engine-wrap" hidden>思考<select id="review-engine-select" aria-label="思考モデル"></select></label>
+            <label id="review-commentary-wrap" hidden>解説<select id="review-commentary-select" aria-label="解説モデル"></select></label>
+            <button type="button" id="review-open-models" class="pill-btn">ローカルモデル接続</button>
+          </div>
+          <div class="review-head"><strong id="review-score"></strong><small id="review-progress"></small></div>
+          <canvas id="review-chart" width="960" height="140" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
+          <p id="review-best"></p>
+          <button id="review-compare" class="pill-btn" hidden>AIの手順を盤上で見る</button>
+          <button id="review-actual" class="pill-btn" hidden>本譜からの読み筋</button>
+          <div id="review-deep-options">
+            <select id="review-budget" aria-label="1局面の思考時間">
+              <option value="1000">1秒 / 手</option><option value="5000" selected>5秒 / 手</option>
+              <option value="15000">15秒 / 手</option><option value="60000">60秒 / 手</option>
+            </select>
+            <button class="action-btn primary" id="review-deep">この手を深読み</button>
+            <button class="pill-btn" id="review-deep-all">全手を深読み</button>
+            <button class="pill-btn" id="review-deep-stop" hidden>停止</button>
+          </div>
+          <small id="review-deep-info" role="status"></small>
+          <small id="review-depth"></small>
+          <small>先手がプラス、歩は100点。通常は原則2手読み。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
         </div>
-        <small id="review-deep-info" role="status"></small>
-        <small id="review-depth"></small>
-        <small>先手がプラス、歩は100点。通常は原則2手読み。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
+      </details>
+      <details class="workspace-details" open>
+        <summary>指し手と解説</summary>
+        <div id="review-list"></div>
+      </details>
+      <div class="review-performance" role="group" aria-label="書き出し">
+        <button class="pill-btn" id="review-exit">この手をカードにする</button>
+        <button class="pill-btn" id="review-save">全手の実況台本を保存（TXT）</button>
       </div>
-      <div class="review-head"><strong>指し手と解説</strong><button class="pill-btn" id="review-key">次の見どころへ</button></div>
-      <button class="pill-btn" id="review-save">全手の実況台本を保存（TXT）</button>
-      <small>全指し手を含みます。共有前に内容をご確認ください。</small>
-      <div id="review-list"></div>
-      <button class="action-btn" id="review-close">カード作成・棋譜読み込みに戻る</button>
     </section>
     <section class="samples-box">
       <h2 class="section-title">練習問題を選ぶ</h2>

@@ -108,6 +108,7 @@ export class ShogiBroadcastAudio {
     this.#tier = 'voicevox';
   }
   #cancelPause?: () => void;
+  #finishUtterance?: () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   #kokoroInstance: any = null;
   #kokoroLoading = false;
@@ -236,6 +237,7 @@ export class ShogiBroadcastAudio {
     this.#request?.abort();
     this.#request = undefined;
     this.#cancelPause?.();
+    this.#finishUtterance?.();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -386,11 +388,13 @@ export class ShogiBroadcastAudio {
     lines: DialogueLine[],
     lang: Language = 'ja',
     onLineChange?: (index: number) => void,
+    canStartLine?: () => boolean,
   ): Promise<void> {
     this.stopSpeech();
     if (this.#muted || lines.length === 0) return;
 
     const sessionId = ++this.#speakingId;
+    const canSpeak = () => this.#speakingId === sessionId && (canStartLine?.() ?? true);
     const localStudio = this.localStudio && lang === 'ja';
     // The local studio handles laughter and the following phrase in one utterance.
     const parts = lines.flatMap((line, index) => {
@@ -436,10 +440,10 @@ export class ShogiBroadcastAudio {
         };
         let pending = localStudio ? prepare(0) : undefined;
         for (let i = 0; i < parts.length; i++) {
-          if (this.#speakingId !== sessionId) return;
+          if (!canSpeak()) return;
           const { line, index } = parts[i];
           if (line.pauseMs) await this.#pause(line.pauseMs);
-          if (this.#speakingId !== sessionId) return;
+          if (!canSpeak()) return;
           const voiceId = line.role === 'listener' ? 'jf_alpha' : 'jm_kumo';
           try {
             let buf: AudioBuffer;
@@ -447,7 +451,7 @@ export class ShogiBroadcastAudio {
               const decoded = await pending;
               if (!decoded) throw new Error('音声を生成できませんでした');
               buf = decoded;
-              if (this.#speakingId !== sessionId) return;
+              if (!canSpeak()) return;
               // Limit speculative synthesis to the next line of the current dialogue.
               if (i + 1 < parts.length) pending = prepare(i + 1);
             } else {
@@ -460,7 +464,7 @@ export class ShogiBroadcastAudio {
               buf = ctx.createBuffer(1, samples.length, audioObj.sampling_rate || 24000);
               buf.getChannelData(0).set(samples);
             }
-            if (this.#speakingId !== sessionId) return;
+            if (!canSpeak()) return;
             onLineChange?.(index);
 
             await new Promise<void>((resolve) => {
@@ -473,7 +477,7 @@ export class ShogiBroadcastAudio {
               src.start();
             });
           } catch {
-            if (this.#speakingId !== sessionId) return;
+            if (!canSpeak()) return;
             start = i;
             controller.abort();
             this.useOsNeuralVoice();
@@ -492,7 +496,7 @@ export class ShogiBroadcastAudio {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
     await this.#waitForOsVoices();
-    if (this.#speakingId !== sessionId) return;
+    if (!canSpeak()) return;
 
     const { commentator, listener } = this.#pickOsVoices(lang);
     if (!commentator || !listener) {
@@ -502,10 +506,10 @@ export class ShogiBroadcastAudio {
     const sameVoice = commentator && listener && commentator.name === listener.name;
 
     for (let i = start; i < parts.length; i++) {
-      if (this.#speakingId !== sessionId) return;
+      if (!canSpeak()) return;
       const { line, index } = parts[i];
       if (line.pauseMs) await this.#pause(line.pauseMs);
-      if (this.#speakingId !== sessionId) return;
+      if (!canSpeak()) return;
       onLineChange?.(index);
       const rawText = line.speechText ?? line.text;
       const textToRead = lang === 'ja' ? smoothSpokenProsody(rawText) : rawText;
@@ -538,8 +542,13 @@ export class ShogiBroadcastAudio {
           utter.volume = 0.92;
           utter.rate = 0.93;
         }
-        utter.onend = () => resolve();
-        utter.onerror = () => resolve();
+        const finish = () => {
+          utter.onend = utter.onerror = null;
+          this.#finishUtterance = undefined;
+          resolve();
+        };
+        this.#finishUtterance = finish;
+        utter.onend = utter.onerror = finish;
         window.speechSynthesis.speak(utter);
       });
     }

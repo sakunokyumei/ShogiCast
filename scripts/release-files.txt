@@ -64,9 +64,11 @@ src/model-client.ts
 src/model-protocol.ts
 src/model-settings.ts
 src/moves.ts
+src/opening.ts
 src/play-state.ts
 src/play.ts
 src/pronunciation.ts
+src/review-timing.ts
 src/review-worker.ts
 src/review.ts
 src/samples.ts

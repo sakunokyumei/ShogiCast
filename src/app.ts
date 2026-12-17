@@ -60,7 +60,7 @@ export function initStudioApp(): void {
         setMode('card');
         player.scrollIntoView({ block: 'start' });
       } else {
-        setMode('card');
+        setMode('review');
         creatorSection?.scrollIntoView({ block: 'start' });
       }
     },

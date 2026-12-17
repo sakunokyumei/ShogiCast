@@ -122,7 +122,8 @@ ShogiCast 本体が `sfen` と USI 手順から日本語棋譜表記（`bestText
   "persona": "tv",
   "tone": "live",
   "theme": "飛車の活用",
-  "recentMoves": ["△３四歩", "▲２六飛", "▲２四飛"],
+  "recentMoves": ["△２四同歩"],
+  "positionFacts": ["飛車で取り返し、飛車先の歩交換が成立しました。"],
   "evaluation": {
     "score": 180,
     "loss": 0,
@@ -134,6 +135,8 @@ ShogiCast 本体が `sfen` と USI 手順から日本語棋譜表記（`bestText
   }
 }
 ```
+
+`recentMoves` は現在の手を除いた直近の指し手です。任意の `positionFacts` には盤面から得た説明や、仮定として記述した応手候補を渡せます。棋譜のヘッダーやコメントは含みません。
 
 **レスポンス**:
 

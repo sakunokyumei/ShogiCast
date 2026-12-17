@@ -56,7 +56,11 @@ const fullModelServer = createModelServer({
     await new Promise((r) => setTimeout(r, 25));
     emit({ depth: 7, nodes: 9400, elapsed: 45, score: 135, best: usi, pv: [usi] });
   },
-  commentary: ({ ply, move }) => {
+  commentary: ({ ply, move, positionFacts, recentMoves }) => {
+    if (ply === 1) {
+      assert.ok(positionFacts.some((fact) => fact.includes('角道')));
+      assert.deepEqual(recentMoves, []);
+    }
     counters.commentary++;
     return {
       lines: [
@@ -121,6 +125,7 @@ try {
 
   // 4. Play one move vs connected External Alpha in Hirate Play Mode
   await page.selectOption('#play-level', 'entry');
+  await page.selectOption('#play-commentary', 'captions');
   await page.click('.sq[aria-label="7七"]');
   await page.click('.sq[aria-label="7六"][data-legal]');
   await page.waitForFunction(
@@ -128,6 +133,9 @@ try {
       document.querySelectorAll('#play-moves .play-move-item').length === 2 &&
       document.querySelector('#play-eval')?.textContent?.includes('External Alpha'),
   );
+
+  assert.match(await page.innerText('#play-caption'), /2手目/);
+  assert.doesNotMatch(await page.innerText('#play-caption'), /記録はここまで/);
 
   // 5. Switch to Review tab, load sample KIF, and test inline model switching + commentary + deep search
   await page.click('#tab-review');
@@ -163,6 +171,76 @@ try {
   assert.equal(counters.deep, 1);
   assert.ok(counters.commentary >= 2);
   assert.deepEqual(errors, []);
+  const timed = await browser.newPage();
+  timed.on('pageerror', (e) => errors.push(e.message));
+  await timed.goto(appUrl);
+  await timed.click('#tab-review');
+  await timed.click('#load-sample-kif-btn');
+  await timed.getByText('AI解析 36 / 36', { exact: true }).waitFor();
+  await timed.uncheck('#review-voice');
+  await timed.click('#review-play');
+  assert.equal(await timed.locator('#review-caption p').count(), 0);
+  await timed.click('#review-play');
+  assert.match(await timed.innerText('#review-caption'), /角道/);
+
+  await timed.evaluate(() => {
+    window.spoken = [];
+    window.speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'ja-JP', localService: true }];
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+      }
+    };
+    window.speechSynthesis.speak = (utter) => {
+      window.spoken.push(utter.text);
+      setTimeout(() => utter.onend?.(), window.spoken.length === 1 ? 3100 : 25);
+    };
+  });
+  await timed.check('#review-voice');
+  await timed.getByText('実況・表示の設定', { exact: true }).click();
+  await timed.selectOption('#review-speed', '5');
+  await timed.locator('#review-list button').nth(14).click();
+  assert.equal(await timed.innerText('#review-move-time'), '消費時間 41秒');
+  await timed.click('#review-play');
+  await timed
+    .locator('#review-caption')
+    .getByText(/おっと、指しました。16手目/)
+    .waitFor();
+  assert.equal(await timed.innerText('#review-move-time'), '消費時間 2秒');
+  await timed.click('#review-play');
+  assert.equal(await timed.inputValue('#review-seek'), '16');
+  await timed.clock.runFor(3000);
+  assert.match(await timed.innerText('#review-clock'), /一時停止/);
+  assert.equal(await timed.inputValue('#review-seek'), '16');
+  const spoken = await timed.evaluate(() => window.spoken);
+  assert.match(spoken[0], /15手目/);
+  assert.ok(spoken.every((line) => !line.includes('目の前に一枚')));
+  await timed.click('#review-play');
+  await timed.clock.runFor(74_000);
+  assert.equal(await timed.inputValue('#review-seek'), '16');
+  await timed.clock.runFor(3500);
+  assert.equal(await timed.inputValue('#review-seek'), '17');
+
+  await timed.click('#review-close');
+  assert.equal(await timed.getAttribute('#tab-review', 'aria-selected'), 'true');
+  await timed.fill(
+    '#kif-input',
+    '手合割：平手\n手数----指手---------消費時間--\n1 ７六歩(77) ( 0:03/00:00:03)\n2 ３四歩(33) ( 0:00/00:00:00)\n',
+  );
+  await timed.click('#parse-kif-btn');
+  await timed.uncheck('#review-voice');
+  assert.equal(await timed.inputValue('#review-seek'), '0');
+  await timed.click('#review-play');
+  assert.match(await timed.innerText('#review-clock'), /0:03/);
+  await timed.clock.runFor(2950);
+  assert.equal(await timed.inputValue('#review-seek'), '0');
+  await timed.clock.runFor(100);
+  assert.equal(await timed.inputValue('#review-seek'), '2');
+  assert.equal(await timed.innerText('#review-move-time'), '消費時間 0秒');
+  await timed.setViewportSize({ width: 360, height: 780 });
+  assert.ok(await timed.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+  await timed.close();
   console.log('PASS Chrome Model Hub E2E:', counters);
 } finally {
   await browser.close();
