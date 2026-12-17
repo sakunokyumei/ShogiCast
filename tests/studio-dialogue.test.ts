@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyse } from '../src/analysis';
-import { describeGame } from '../src/broadcast';
+import { bestMoveRationale, commentary, describeGame } from '../src/broadcast';
 import { toSpokenShogiJapanese } from '../src/pronunciation';
 import { SAMPLE_KIF_FOR_STUDIO } from '../src/samples';
 import { parseAndSanitizeGame } from '../src/sanitizer';
@@ -82,5 +82,71 @@ describe('実況の掛け合い', () => {
     questions.forEach((q, i) => {
       if (i && q.endsWith('？')) expect(q).not.toBe(questions[i - 1]);
     });
+  });
+
+  it('varies ordinary live commentary by style and keeps it stable when seeking', () => {
+    const styles = ['tv', 'study', 'hot', 'class'] as const;
+    const full = styles.map((style) => studioDialogue(frames, [], 1, style, 'live'));
+    expect(new Set(full.map((lines) => lines.map((line) => line.text).join(''))).size).toBe(4);
+    styles.forEach((style, i) => {
+      expect(studioDialogue(frames.slice(0, 1), [], 1, style, 'live')).toEqual(full[i]);
+      expect(studioDialogue(frames, scores, 1, style, 'calm')).toEqual(
+        commentary(frames[0], 1, style, scores[0]),
+      );
+    });
+  });
+
+  it('explains a quiet candidate when deep or external analysis supports the comparison', () => {
+    const positions = describeGame(parseAndSanitizeGame('position startpos moves 6i7h 3c3d'));
+    const evaluation = {
+      ...scores[0],
+      best: '2g2f',
+      bestText: '☗２六歩',
+      bestLine: ['2g2f', '8c8d', '2f2e'],
+      loss: 80,
+    };
+    const read = (a: typeof evaluation & { depth?: number; actualLine?: string[] }) =>
+      studioDialogue(positions, [a], 1, 'tv', 'live')
+        .map((line) => line.text)
+        .join('');
+    expect(read(evaluation)).not.toContain('AIの第一候補');
+    expect(read({ ...evaluation, depth: 5 })).not.toContain('AIの第一候補');
+    expect(read({ ...evaluation, depth: 6 })).toContain('２筋の飛車先を伸ばせます');
+    expect(read({ ...evaluation, actualLine: ['6i7h', '3c3d'] })).toContain(
+      '２筋の飛車先を伸ばせます',
+    );
+    expect(bestMoveRationale(positions[0], { ...evaluation, best: '5e5d' })).toBeUndefined();
+  });
+
+  it('only compares material at the end of an equally long legal pair of lines', () => {
+    const [frame] = describeGame(
+      parseAndSanitizeGame('position sfen 4k4/9/9/9/4p4/9/4P4/9/4K4 b - 1 moves 5i4i'),
+    );
+    const evaluation = {
+      ...scores[0],
+      best: '5g5f',
+      bestLine: ['5g5f', '5a4a', '5f5e'],
+      actualLine: ['5i4i', '5a4a', '5g5f', '4a3a'],
+      replyUsi: undefined,
+    };
+    expect(bestMoveRationale(frame, evaluation)).toBeUndefined();
+    expect(
+      bestMoveRationale(frame, { ...evaluation, bestLine: [...evaluation.bestLine, '4a3a'] }),
+    ).toMatchObject({
+      kind: 'pv',
+      text: expect.stringContaining('4手進めたとき'),
+    });
+    expect(
+      bestMoveRationale(frame, { ...evaluation, bestLine: [...evaluation.bestLine, '1a1b'] }),
+    ).toBeUndefined();
+  });
+
+  it('distinguishes a pre-existing threat from a capture offered by the played move', () => {
+    const [frame] = describeGame(
+      parseAndSanitizeGame('position sfen 4k4/9/9/9/4p4/5R3/9/9/4K4 b - 1 moves 4f5f'),
+    );
+    const evaluation = { ...scores[0], best: '5i4i', bestLine: [], replyUsi: '5e5f' };
+    expect(bestMoveRationale(frame, evaluation)).toBeUndefined();
+    expect(bestMoveRationale(frames[30], scores[30])).toMatchObject({ kind: 'tactic' });
   });
 });

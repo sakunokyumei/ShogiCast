@@ -1,6 +1,13 @@
 import { formatMove, Position } from 'tsshogi';
 import type { Evaluation } from './analysis';
-import { describeGame, type Frame, judgement, replyConsequence } from './broadcast';
+import {
+  bestMoveRationale,
+  describeGame,
+  type Frame,
+  isSuboptimalComparison,
+  judgement,
+  replyConsequence,
+} from './broadcast';
 import type { DeepResult } from './deep-search';
 import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
@@ -146,6 +153,7 @@ export function createReview(
           } catch {
             if (deepAbort !== ctrl || ctrl.signal.aborted) return;
           }
+          if (received && n === index + 1 && !playing && !variation) loadRemoteCaption(n);
           if (!received) failed++;
         }
         if (deepAbort === ctrl && !ctrl.signal.aborted) {
@@ -184,6 +192,7 @@ export function createReview(
           applyDeepResult(index, result);
           return;
         }
+        if (received && n === index + 1 && !playing && !variation) loadRemoteCaption(n);
         if (!received || data.result === null) failed++;
         received = false;
         if (every && index + 1 < total) send(index + 1);
@@ -329,6 +338,9 @@ export function createReview(
       a?.score ?? null,
       a?.loss ?? null,
       a?.best,
+      a?.depth,
+      a?.bestLine,
+      a?.actualLine,
       a?.replyUsi,
       a?.actualMateDistance,
       a?.bestMateDistance,
@@ -370,7 +382,9 @@ export function createReview(
     const a = scores[ply - 1];
     const recentMoves = frames.slice(Math.max(0, ply - 5), ply - 1).map((x) => x.move);
     const fact = a && a.loss >= 300 ? replyConsequence(f, a)?.text : undefined;
-    const positionFacts = [f.explanation, f.story?.[1], fact, f.end].filter(
+    const rationale =
+      a && (a.loss >= 300 || isSuboptimalComparison(a)) ? bestMoveRationale(f, a)?.text : undefined;
+    const positionFacts = [f.explanation, f.story?.[1], fact, rationale, f.end].filter(
       (text): text is string => !!text,
     );
     return remoteCommentary(

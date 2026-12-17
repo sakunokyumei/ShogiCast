@@ -109,6 +109,7 @@ export function normalizeEngineResult(sfen: string, usi: string, raw: RawEngineR
     bestText: raw.bestText ?? bestSeqText[0] ?? best,
     bestReply: raw.bestReply ?? bestSeqText[1] ?? '',
     bestLine,
+    ...(raw.actualLine?.length ? { actualLine } : {}),
     reply: raw.reply ?? actualSeqText[1] ?? '',
     replyUsi: raw.replyUsi ?? actualLine[1],
     score: Number.isFinite(raw.score) ? Math.round(raw.score) : 0,

@@ -4,6 +4,16 @@ All notable changes to **ShogiCast** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- 一局解説では、候補手を盤面で検証し、受けの意味や駒の取り合い、角道など、確認できた理由を実況や外部実況モデルに伝えます。
+
+### Changed
+
+- 実況の口調をスタイルごとに変え、落ち着いた局面で評価値の変化を伝える掛け合いを加えました。
+
 ## [1.3.1] - 2026-12-17
 
 ### Added
