@@ -246,7 +246,7 @@ export function studioDialogue(
             ? 'さらに追います！'
             : 'ここで王手です！';
       const body = detail
-        .replace('王手です。', '')
+        .replace(/(^|。)王手です。/, '$1')
         .replace('どの応手にも次の一手で詰ませられます。', '次の一手で詰ませられます。')
         .replace(frame.defense ? '' : '応じる手は一つしかありません。', '');
       return [host(intro + lead, 'surprise'), ...(body ? [pro(body)] : [])];
