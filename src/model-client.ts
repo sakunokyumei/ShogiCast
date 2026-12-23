@@ -147,7 +147,7 @@ export function normalizeDeepResult(
   };
 }
 
-async function postJson(
+export async function postJson(
   endpoint: string,
   path: string,
   body: unknown,
@@ -312,13 +312,13 @@ export async function remoteCommentary(
     if (!text) continue;
     const role = raw.role === 'listener' ? 'listener' : 'commentator';
     const speakerLabel =
-      typeof raw.speakerLabel === 'string' && raw.speakerLabel.trim()
+      !req.verifiedOnly && typeof raw.speakerLabel === 'string' && raw.speakerLabel.trim()
         ? raw.speakerLabel.trim().slice(0, 24)
         : role === 'listener'
           ? meta.listenerJa
           : meta.commentatorJa;
     const speechText =
-      typeof raw.speechText === 'string' && raw.speechText.trim()
+      !req.verifiedOnly && typeof raw.speechText === 'string' && raw.speechText.trim()
         ? raw.speechText.trim().slice(0, 320)
         : toSpokenShogiJapanese(text);
     const delivery =

@@ -100,6 +100,16 @@ const worker = await esbuild.build({
 const workerText = worker.outputFiles[0].text;
 writeFileSync('docs/review-worker.js', workerText);
 
+const studioBuild = await esbuild.build({
+  entryPoints: ['src/studio.ts'],
+  outfile: 'docs/studio.min.js',
+  bundle: true,
+  minify: true,
+  charset: 'utf8',
+  format: 'iife',
+  target: ['es2022'],
+  metafile: true,
+});
 const appBuild = await esbuild.build({
   entryPoints: ['src/app.ts'],
   define: { __REVIEW_WORKER__: '""' },
@@ -116,6 +126,13 @@ const appBuild = await esbuild.build({
 copyFileSync('dist/embed.min.js', 'docs/embed.min.js');
 const standaloneWorkerScript = `window.__SC_WORKER__=${JSON.stringify(workerText).replace(/<\/script/gi, '<\\/script')};`;
 const standalone = readFileSync('docs/index.html', 'utf8')
+  .replace(
+    '<script defer src="./studio.min.js"></script>',
+    () =>
+      '<script>' +
+      readFileSync('docs/studio.min.js', 'utf8').replace(/<\/script/gi, '<\\/script') +
+      '</script>',
+  )
   .replace('<link rel="manifest" href="./manifest.webmanifest">', '')
   .replace(
     '<script type="module" src="./app.min.js"></script>',
@@ -143,6 +160,7 @@ const hash = createHash('sha256');
 for (const name of [
   'index.html',
   'app.min.js',
+  'studio.min.js',
   'review-worker.js',
   'manifest.webmanifest',
   'sw.template.js',
@@ -166,6 +184,7 @@ console.log(
 for (const [file, result] of [
   ['dist/embed.min.js', embedBuild],
   ['docs/app.min.js', appBuild],
+  ['docs/studio.min.js', studioBuild],
 ]) {
   const raw = readFileSync(file);
   const gz = gzipSync(raw);

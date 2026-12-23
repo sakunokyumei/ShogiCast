@@ -26,6 +26,9 @@ export function createReview(
 ) {
   const el = <T extends HTMLElement = HTMLElement>(id: string) =>
     document.getElementById('review-' + id) as T;
+  const studio = window.storyStudio;
+  const strict = el<HTMLInputElement>('verified');
+  let memory: ReturnType<typeof studio.remember> | undefined;
   const panel = document.getElementById('review')!;
   const seek = el<HTMLInputElement>('seek'),
     voice = el<HTMLInputElement>('voice');
@@ -245,6 +248,7 @@ export function createReview(
     if (wasOpen) player.cardData = player.cardData;
     game = undefined;
     frames = [];
+    memory = undefined;
     scores = [];
     list.replaceChildren();
     el('open').hidden = true;
@@ -316,7 +320,15 @@ export function createReview(
   }
 
   function dialogue(ply: number) {
-    return studioDialogue(frames, scores, ply, style.value as PersonaId, tone.value as Tone);
+    const lines = studioDialogue(frames, scores, ply, style.value as PersonaId, tone.value as Tone);
+    const link = memory?.links[ply - 1];
+    if (link && !frames[ply - 1].mate)
+      lines.push({
+        role: 'listener',
+        speakerLabel: lines.find((l) => l.role === 'listener')?.speakerLabel ?? '聞き手',
+        text: studio.callback(link, style.value as PersonaId),
+      });
+    return lines;
   }
 
   function commentaryModelAt(ply: number) {
@@ -332,6 +344,7 @@ export function createReview(
     const a = scores[ply - 1];
     return JSON.stringify([
       modelId,
+      strict.checked,
       ply,
       style.value,
       tone.value,
@@ -387,10 +400,12 @@ export function createReview(
     const positionFacts = [f.explanation, f.story?.[1], fact, rationale, f.end].filter(
       (text): text is string => !!text,
     );
+    const verifiedOnly = strict.checked;
     return remoteCommentary(
       hub!.endpoint,
       modelId,
       {
+        verifiedOnly,
         sfen: entry.sfen,
         sfenAfter: game.positions[ply]?.sfen ?? f.sfenAfter,
         ply,
@@ -418,6 +433,7 @@ export function createReview(
       signal,
     )
       .then((lines) => {
+        if (verifiedOnly && lines.some((l) => !studio?.verified(entry.sfen, f.usi, l))) return null;
         commentaryCache.set(key, lines);
         return lines;
       })
@@ -834,6 +850,8 @@ export function createReview(
         if (id !== epoch) return;
         clearTimeout(timer);
         if (once || n >= frames.length) stop();
+        else if (reel && el<HTMLInputElement>('quiz').checked && memory)
+          openStudio(next, () => show(next, true, false, reel));
         else show(next, true, false, reel);
       };
       const delay = readingTime(lines) / Number(speed.value);
@@ -928,7 +946,14 @@ export function createReview(
     show(n, true, true);
   };
   el('save').onclick = () => {
-    const body = transcript(frames, scores, style.value as PersonaId, tone.value as Tone);
+    const body = transcript(
+      frames,
+      scores,
+      style.value as PersonaId,
+      tone.value as Tone,
+      false,
+      dialogue,
+    );
     const link = document.createElement('a');
     link.href = URL.createObjectURL(
       new Blob(['\ufeff', body], { type: 'text/plain;charset=utf-8' }),
@@ -937,6 +962,23 @@ export function createReview(
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
+  el('studio').hidden = !studio;
+  el('studio').onclick = () => openStudio(Math.max(n, 1));
+  function openStudio(ply: number, resume?: () => void) {
+    if (!game || !memory) return;
+    stop();
+    studio.open({
+      game,
+      frames,
+      scores,
+      hub,
+      memory,
+      ply,
+      resume,
+      show,
+      tv: () => digest.click(),
+    });
+  }
   digest.onclick = () => {
     if (programme) {
       show(n);
@@ -986,7 +1028,7 @@ export function createReview(
   };
   seek.oninput = () => show(Number(seek.value));
   chart.onclick = (e) => show(Math.ceil((e.offsetX / chart.clientWidth) * frames.length));
-  for (const input of [style, tone, flip, voice, speed, pacing])
+  for (const input of [style, tone, flip, voice, speed, pacing, strict])
     input.onchange = () => {
       if (voice.checked && playing) player.removeAttribute('muted');
       const continuePlaying = playing && !singlePlayback;
@@ -1026,6 +1068,7 @@ export function createReview(
       activeEngineId = hub?.activeEngine;
       game = t;
       frames = describeGame(t);
+      memory = studio?.remember(t);
       estimate();
       hasRecordedTimes = t.positions.some((entry) => entry.lastMoveElapsedMs !== undefined);
       n = t.positions[1].lastMoveElapsedMs !== undefined ? 0 : 1;

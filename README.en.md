@@ -82,3 +82,7 @@ npm run serve              # local preview at http://127.0.0.1:4173/
 ## License
 
 [MIT](./LICENSE) · Board & record parsing powered by [tsshogi](./docs/tsshogi-LICENSE.txt) (MIT). Optional on-demand voice models (Supertonic 3, VOICEVOX, Kokoro-82M) are not bundled and remain subject to their respective licenses.
+
+## Story Studio
+
+Open 一局を深掘り during a game review to follow individual pieces, predict moves, play a branch, compare engines and export a position card, style report or silent highlight videos. ShogiCast TV can generate exhibitions with the companion Runner. Newspaper PNGs carry one position and up to three moves.

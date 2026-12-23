@@ -395,6 +395,10 @@ export function initStudioApp(): void {
     void syncShareOutputs(nextCard);
   };
 
+  window.storyStudio?.init(parseAndSanitizeGame, (game) => {
+    openTimelineForReview(game);
+    document.getElementById('review-digest')?.click();
+  });
   function openTimelineForReview(timeline: SanitizedGameTimeline) {
     currentTimeline = timeline;
     if (kifTextarea) kifTextarea.value = '';
