@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 駒の履歴と過去の着手を参照する実況、参加型の見どころ再生、分岐対局、AI比較、棋風集計、新聞・映像出力と創作TVを追加。
+
 ### Added
 
 - 一局解説では、候補手を盤面で検証し、受けの意味や駒の取り合い、角道など、確認できた理由を実況や外部実況モデルに伝えます。

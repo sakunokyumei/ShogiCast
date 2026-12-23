@@ -25,6 +25,7 @@ docs/embed.min.js
 docs/index.html
 docs/manifest.webmanifest
 docs/review-worker.js
+docs/studio.min.js
 docs/sw.js
 docs/tsshogi-LICENSE.txt
 package-lock.json
@@ -74,7 +75,10 @@ src/review.ts
 src/samples.ts
 src/sanitizer.ts
 src/search-board.ts
+src/story.ts
 src/studio-dialogue.ts
+src/studio-media.ts
+src/studio.ts
 src/transcript.ts
 src/types.ts
 src/video-exporter.ts
@@ -88,6 +92,7 @@ tests/play.test.ts
 tests/programme.test.ts
 tests/pronunciation.test.ts
 tests/review.test.ts
+tests/story.test.ts
 tests/studio-dialogue.test.ts
 tests/transcript.test.ts
 tsconfig.build.json

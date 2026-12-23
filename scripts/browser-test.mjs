@@ -99,6 +99,27 @@ try {
   await page.click('#load-sample-kif-btn');
   await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#review-list button').count(), 36);
+  await page.click('#review-studio');
+  const studio = page.locator('#story');
+  assert.ok(await studio.locator('.trail button').count());
+  for (const tab of ['次の一手', '分岐対局']) {
+    await studio.locator('nav').getByText(tab, { exact: true }).click();
+    await studio.locator('.sq[aria-label="7七"]').click();
+    await studio.locator('.sq[aria-label="7六"]').click();
+    assert.match(
+      await studio.locator('p').first().innerText(),
+      tab === '次の一手' ? /本譜と一致/ : /分岐.*☖/,
+    );
+  }
+  await studio.getByText('棋風', { exact: true }).click();
+  assert.match(await studio.locator('output').innerText(), /先手 18手/);
+  await studio.getByText('新聞・映像', { exact: true }).click();
+  const paper = page.waitForEvent('download');
+  await studio.getByText('新聞PNGを保存').click();
+  const news = await readFile(await (await paper).path());
+  assert.ok(news.includes(Buffer.from('IHDR')));
+  await page.keyboard.press('Escape');
+  assert.equal(await studio.isVisible(), false);
   const saving = page.waitForEvent('download');
   await page.click('#review-save');
   const text = await readFile(await (await saving).path(), 'utf8');

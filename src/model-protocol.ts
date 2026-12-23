@@ -64,6 +64,7 @@ export interface RawEngineResult {
 }
 
 export interface CommentaryRequest {
+  verifiedOnly?: boolean;
   model: string;
   sfen: string;
   sfenAfter: string;
