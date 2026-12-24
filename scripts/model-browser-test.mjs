@@ -48,6 +48,9 @@ const fullModelServer = createModelServer({
   analyze: ({ model, sfen, usi }) => {
     if (model === 'ext-beta') counters.analyzeBeta++;
     else counters.analyzeAlpha++;
+    if (sfen.includes('2P6/PP1PPPPPP/1B5R1/LNSGKGSNL w - ') && usi === '9a9b') {
+      return { score: 120, best: '3c3d', loss: 95 };
+    }
     if (
       usi === '7g7f' &&
       sfen.startsWith('lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - ')
@@ -154,6 +157,7 @@ try {
       document.querySelector('#play-eval')?.textContent?.includes('External Alpha'),
   );
 
+  assert.match(await page.innerText('#play-eval'), /先手視点 \+25/);
   assert.match(await page.innerText('#play-caption'), /2手目/);
   assert.doesNotMatch(await page.innerText('#play-caption'), /記録はここまで/);
 

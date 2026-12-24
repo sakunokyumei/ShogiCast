@@ -373,7 +373,7 @@
     .mode-tab { font:inherit; font-size:.86rem; font-weight:700; padding:7px 14px; border-radius:999px; border:1px solid var(--page-border); background:var(--surface-bg); color:var(--page-fg); cursor:pointer; }
     .mode-tab[aria-selected="true"] { background:#126353; color:#fff; border-color:#126353; }
     .play-panel { display:grid; gap:12px; }
-    #play-caption { margin-top:8px; }
+    @media (max-width:899px) { #play-caption { order:-1; } }
     body:not([data-mode="play"]) #play-caption { display:none; }
     .play-panel button:disabled { opacity:.45; cursor:default; }
     .play-status-box { background:var(--page-bg); border-radius:10px; padding:10px 12px; display:grid; gap:3px; }
@@ -546,7 +546,6 @@
     <!-- 1. Live Interactive Broadcast Card / Board -->
     <section class="viewer" aria-label="将棋盤">
       <shogi-cast id="main-card-player" creator-url="./"></shogi-cast>
-      <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
     </section>
 
     <section id="play-panel" class="studio-box play-panel" aria-label="対局">
@@ -566,16 +565,17 @@
       <div class="play-controls">
         <label>対局の実況<select id="play-commentary">
           <option value="off">オフ</option>
-          <option value="captions">字幕</option>
+          <option value="captions" selected>字幕</option>
           <option value="audio">音声と字幕</option>
         </select></label>
       </div>
+      <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
       <div id="play-moves" aria-label="対局の指し手"></div>
       <div class="play-actions">
         <button type="button" class="action-btn primary" id="play-review" disabled>この対局を振り返る</button>
         <button type="button" class="pill-btn" id="play-copy-usi" disabled>棋譜をコピー（USI）</button>
       </div>
-      <details class="workspace-details" open>
+      <details class="workspace-details" id="play-settings" open>
         <summary>対局設定</summary>
         <div class="play-controls">
           <label>対戦<select id="play-opponent" aria-label="対戦方式">
@@ -677,7 +677,7 @@
           </div>
           <small id="review-deep-info" role="status"></small>
           <small id="review-depth"></small>
-          <small>先手がプラス、歩は100点。通常は原則2手読み。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
+          <small>先手がプラス、歩は100点。通常は原則2手読みのため、対局中と読みの深さや評価値が異なる場合があります。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
         </div>
       </details>
       <details class="workspace-details" open>
@@ -722,17 +722,17 @@
         <div id="studio-step-2" class="form-grid" hidden>
           <button type="button" class="action-btn primary" id="review-open">一局解説に戻る</button>
           <div>
-            <label>② 自動抽出された勝負所（ワンタップ選択）</label>
+            <label>注目の局面に移動</label>
             <div id="highlights-row" class="highlights-wrap"></div>
           </div>
 
           <div>
-            <label for="ply-slider">手数スライダー：<span id="ply-label"></span></label>
+            <label for="ply-slider">出題する手：<span id="ply-label"></span></label>
             <input type="range" id="ply-slider" min="0" max="100" value="0" style="width:100%;">
           </div>
         </div>
         <details id="edit-details">
-          <summary>本譜・別案と解説を編集する（答えを表示）</summary>
+          <summary>カードを編集（任意・答えを表示）</summary>
           <div class="form-grid">
           <div class="two-col">
             <div>
@@ -746,7 +746,7 @@
           </div>
         <div class="two-col">
           <div>
-            <label for="persona-select">③ 初期の解説スタイル（雰囲気）</label>
+            <label for="persona-select">解説スタイル</label>
             <select id="persona-select"></select>
           </div>
           <div>

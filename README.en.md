@@ -22,7 +22,7 @@
 - **Privacy by Design**: Strips player names, tournament titles, dates, venues, and private comments immediately upon parsing. Shared URLs use hash fragments (`#c=...`) by default so card data never hits server logs.
 - **Cartridge PNG & Short Teaser Video**: Export a 1080×1080 board PNG with the compressed card token embedded in a PNG `tEXt` chunk (drop the PNG back into ShogiCast to restore and play), or record a 4-second looping teaser video client-side via Canvas + MediaRecorder.
 - **Local Search Engine**: Fast 2-ply tactical/mate evaluation for full-game review plus an interactive deep-search worker (iterative deepening, PVS, quiescence search, transposition table).
-- **Japanese Game Commentary**: Follows opening move sequences and recognizes rook setups, silver attacks, and castles from the board. Explains discovered attacks and engine reply ideas with concrete squares and pieces. Includes original practice games. Broadcast mode follows recorded move times in real time. Full commentary and optional live narration while playing are also available.
+- **Japanese Game Commentary**: Follows opening move sequences and recognizes rook setups, silver attacks, and castles from the board. Explains discovered attacks and engine reply ideas with concrete squares and pieces. Includes original practice games. Broadcast mode follows recorded move times in real time. Live captions are on by default. Optional narration announces your move before the AI reply and skips stale commentary. Scores use Black’s perspective and may differ with search depth.
 - **Accessible & Internationalized Cards**: Keyboard board navigation (`Tab`, Arrow keys, `Enter`/`Space`), English card UI toggle, and optional international piece notation overlay.
 
 ## Web Component & SDK

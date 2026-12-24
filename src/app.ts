@@ -405,7 +405,7 @@ export function initStudioApp(): void {
     if (noteInput) noteInput.value = '';
     if (titleInput) titleInput.value = '';
     if (!localFile) history.replaceState(null, '', location.pathname);
-    if (details) details.open = true;
+    if (details) details.open = !timeline.totalPlies;
 
     const editorControls = document.getElementById('studio-step-2');
     if (editorControls) editorControls.hidden = false;
@@ -416,6 +416,7 @@ export function initStudioApp(): void {
 
     if (highlightsRow) {
       highlightsRow.replaceChildren();
+      highlightsRow.parentElement!.hidden = !timeline.highlights.length;
       timeline.highlights.forEach((hl, i) => {
         const btn = document.createElement('button');
         btn.type = 'button';
