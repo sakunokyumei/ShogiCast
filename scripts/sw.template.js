@@ -4,6 +4,7 @@ const assets = [
   './',
   './index.html',
   './app.min.js',
+  './studio.min.js',
   './review-worker.js',
   './manifest.webmanifest',
 ];

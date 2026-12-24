@@ -276,8 +276,8 @@ export function parseAndSanitizeGame(
         const minPly = totalPlies >= 24 ? 14 : 0;
         if (i >= minPly) {
           let drama = 0;
-          let reasonJa = '中盤の分岐点';
-          let reasonEn = 'Key tactical turning point';
+          let reasonJa = '注目の一手';
+          let reasonEn = 'Move to watch';
 
           const enemyKing = replay.board.findKing(reverseColor(replay.color));
           const isDrop = !(actualMove.from instanceof Square);
@@ -295,6 +295,10 @@ export function parseAndSanitizeGame(
           if (actualMove.capturedPieceType) {
             const capVal = PIECE_VALUE[actualMove.capturedPieceType];
             drama += capVal * 0.65;
+            if (!replay.checked) {
+              reasonJa = '駒の取り合い';
+              reasonEn = 'Capture';
+            }
             if (capVal >= 800) {
               reasonJa = '大駒がぶつかる激戦局面';
               reasonEn = 'Major piece clash';
@@ -362,7 +366,7 @@ export function parseAndSanitizeGame(
   rawCandidates.sort((a, b) => b.score - a.score);
   const highlights: HighlightCandidate[] = [];
   for (const cand of rawCandidates) {
-    if (highlights.length >= 3) break;
+    if (highlights.length >= 3 || !cand.score) break;
     if (highlights.some((h) => Math.abs(h.ply - cand.ply) < 6)) continue;
     const pos = Position.newBySFEN(cand.sfen);
     cand.alt = pos ? suggestAlternativeLine(pos, cand.actual[0]) : [];
