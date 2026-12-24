@@ -64,6 +64,7 @@ export interface RawEngineResult {
 }
 
 export interface CommentaryRequest {
+  verifiedOnly?: boolean;
   model: string;
   sfen: string;
   sfenAfter: string;
@@ -73,7 +74,10 @@ export interface CommentaryRequest {
   persona: PersonaId;
   tone: CommentaryTone;
   theme?: string;
+  /** Recent moves before the current ply, oldest first. */
   recentMoves?: string[];
+  /** Local board observations, including hypothetical replies when labeled as such. */
+  positionFacts?: string[];
   evaluation?: {
     score: number;
     loss: number;

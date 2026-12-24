@@ -59,6 +59,8 @@ export interface SanitizedGameTimeline {
     ply: number;
     sfen: string;
     lastMoveUsi?: string;
+    /** Recorded duration of the move that reached this position, when available. */
+    lastMoveElapsedMs?: number;
     nextActualMovesUsi: string[];
     isCheck: boolean;
   }>;

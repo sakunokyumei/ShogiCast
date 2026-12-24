@@ -299,15 +299,25 @@
     .section-title { font-size: 1.05rem; }
     .section-sub, .section-title { overflow-wrap: anywhere; }
     .viewer { scroll-margin-top: 10px; }
+    body:is([data-mode="play"], .reviewing) .viewer {
+      width: 100%;
+      max-width: min(560px, var(--studio-board-width, 100%));
+      margin-inline: auto;
+    }
     #main-card-player { --sc-accent: var(--page-accent); --sc-accent-soft: rgba(30,156,112,.14); }
     @media (min-width: 900px) {
       main { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+      body:is([data-mode="play"], .reviewing) main {
+        grid-template-columns: min(var(--studio-board-width, 560px), calc((100% - 16px) / 2)) minmax(0, 1fr);
+      }
       .viewer { grid-row: 1 / span 3; position: sticky; top: 6px; }
       .studio-box, .samples-box { grid-column: 2; padding: 20px; }
     }
     @media (max-width: 520px) {
       main { padding-inline: 8px; }
       .topbar { padding: 12px; }
+      .mode-tabs { padding-inline: 8px; }
+      .mode-tab { font-size: .8rem; padding: 6px 11px; }
       .pill-btn { font-size: .72rem; padding-inline: 8px; }
       .two-col { grid-template-columns: minmax(0,1fr); }
     }
@@ -322,14 +332,26 @@
     .review input[type=range] { margin:0; width:100%; }
     .review button:disabled { opacity:.45; cursor:default; }
     .review .action-btn { padding:7px 10px; }
-    #review-caption { background:#172436; color:white; padding:14px; border-radius:10px; font-size:.91rem; line-height:1.75; }
-    #review-caption strong { margin-right:.6em; color:#7dd3fc; font-size:.78rem; }
-    #review-caption p[data-role=listener] strong { color:#fda4ba; }
-    #review-caption p[data-speaking=true] strong { text-decoration:underline; text-underline-offset:4px; }
+    .commentary-caption { background:#172436; color:white; padding:14px; border-radius:10px; font-size:.91rem; line-height:1.75; overflow-wrap:anywhere; }
+    .commentary-caption p { margin:0; }
+    .commentary-caption strong { margin-right:.6em; color:#7dd3fc; font-size:.78rem; }
+    .commentary-caption p[data-role=listener] strong { color:#fda4ba; }
+    .commentary-caption p[data-speaking=true] strong { text-decoration:underline; text-underline-offset:4px; }
+    .commentary-caption p + p { margin-top:6px; }
+    .commentary-caption p[data-speaking=true] { color:#ffe09a; }
     .review-performance { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
     .review-performance button { font-size:.77rem; }
-    #review-caption p + p { margin-top:6px; }
-    #review-caption p[data-speaking=true] { color:#ffe09a; }
+    .review-playback { display:grid; gap:8px; }
+    .review-playback .transport { display:grid; grid-template-columns:1fr 1fr minmax(6.25rem,1.5fr) 1fr 1fr; }
+    .review-playback .transport button { min-height:38px; padding-inline:4px; }
+    .review-settings .replay-mode { font-weight:700; }
+    .workspace-details { border-top:1px solid var(--page-border); padding-top:8px; min-width:0; }
+    .workspace-details summary { width:fit-content; cursor:pointer; font-size:.85rem; font-weight:700; padding:5px 0; }
+    .workspace-details .review-settings,.workspace-details .play-controls { margin-top:6px; }
+    .review-time-row { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center; font-variant-numeric:tabular-nums; }
+    #review-clock { color:var(--page-accent); font-weight:700; }
+    #review-pacing-hint { line-height:1.5; }
+    #review-theme:empty { display:none; }
     #review-theme { font-weight:600; color:var(--page-accent); font-size:.85rem; }
     #review-ai { background:var(--page-bg); border-radius:10px; padding:12px; font-size:.85rem; }
     #review-deep-options { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:9px 0 5px; }
@@ -343,12 +365,54 @@
     #review-list button { font:inherit; color:inherit; background:transparent; border:1px solid transparent; border-radius:7px; text-align:left; cursor:pointer; padding:7px; font-size:.82rem; }
     #review-list button[aria-current=true] { background:#126353; color:white; }
     #review-list button:hover { border-color:var(--page-accent); }
-    body.reviewing :is(.samples-box,#creator-studio,#toggle-lang-btn) { display:none; }
+    body[data-mode="play"] :is(.samples-box,#creator-studio,#toggle-lang-btn) { display:none; }
+    body[data-mode="review"] :is(#play-panel,.samples-box,#toggle-lang-btn) { display:none; }
+    body[data-mode="card"] :is(#play-panel) { display:none; }
+    body.reviewing :is(#play-panel,.samples-box,#creator-studio,#toggle-lang-btn) { display:none; }
+    .mode-tabs { max-width:1120px; margin:0 auto 12px; padding:0 16px; display:flex; flex-wrap:wrap; gap:8px; }
+    .mode-tab { font:inherit; font-size:.86rem; font-weight:700; padding:7px 14px; border-radius:999px; border:1px solid var(--page-border); background:var(--surface-bg); color:var(--page-fg); cursor:pointer; }
+    .mode-tab[aria-selected="true"] { background:#126353; color:#fff; border-color:#126353; }
+    .play-panel { display:grid; gap:12px; }
+    @media (max-width:899px) { #play-caption { order:-1; } }
+    body:not([data-mode="play"]) #play-caption { display:none; }
+    .play-panel button:disabled { opacity:.45; cursor:default; }
+    .play-status-box { background:var(--page-bg); border-radius:10px; padding:10px 12px; display:grid; gap:3px; }
+    #play-status { font-weight:700; font-size:.92rem; }
+    #play-eval { font-size:.78rem; color:var(--page-muted); overflow-wrap:anywhere; }
+    .play-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .play-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .play-controls label { margin:0; display:inline-flex; align-items:center; gap:4px; font-size:.78rem; }
+    .play-controls select { width:auto; max-width:100%; padding:5px 8px; font-size:.8rem; }
+    #play-moves { max-height:150px; overflow:auto; background:var(--page-bg); border-radius:10px; padding:10px; display:flex; flex-wrap:wrap; gap:6px 10px; font-size:.8rem; }
+    .play-move-item { padding:2px 6px; border-radius:5px; }
+    .play-move-item[data-current="true"] { background:#126353; color:#fff; font-weight:700; }
+    .play-moves-empty { color:var(--page-muted); font-size:.8rem; }
     @media (min-width:900px) { .review { grid-column:2; } }
     @media (max-width:899px) {
       .review { padding:12px; gap:8px; }
       body.reviewing main { gap:6px; }
-      body.reviewing .viewer { max-width:min(100%, 52vh); width:100%; margin:auto; }
+    }
+    @media (max-height: 700px) {
+      body:is([data-mode="play"], .reviewing) .topbar { padding-block:10px; }
+      body:is([data-mode="play"], .reviewing) .mode-tabs { margin-bottom:8px; }
+      body:is([data-mode="play"], .reviewing) #main-card-player {
+        --sc-shell-padding: 8px;
+        --sc-hand-padding: 4px 8px;
+        --sc-hand-height: 32px;
+        --sc-hand-margin: 4px 0;
+        --sc-board-padding: 8px 10px 6px 6px;
+      }
+    }
+    @media (max-height: 440px) {
+      .viewer { position: static; }
+      body:is([data-mode="play"], .reviewing) .topbar { padding-block:4px; }
+      body:is([data-mode="play"], .reviewing) .mode-tabs { margin-bottom:4px; }
+      body:is([data-mode="play"], .reviewing) .mode-tab { padding-block:3px; }
+      body:is([data-mode="play"], .reviewing) #main-card-player {
+        --sc-hand-height: 28px;
+        --sc-hand-margin: 3px 0;
+        --sc-board-padding: 4px 10px 3px 6px;
+      }
     }
     #voice-dialog, #model-dialog { width:min(440px,94vw); border:1px solid var(--page-border); border-radius:16px; background:var(--surface-bg); color:var(--page-fg); padding:20px; }
     #voice-dialog::backdrop, #model-dialog::backdrop { background:#13203185; }
@@ -366,9 +430,39 @@
     #model-selectors label.is-empty { opacity:.65; }
     #model-selectors select:disabled { cursor:not-allowed; }
     #voice-credit { text-align:center; font-size:.78rem; color:var(--page-muted); margin:0 12px 12px; overflow-wrap:anywhere; }
+    #story { margin:auto; padding:0; width:min(740px,96vw); max-width:96vw; max-height:92dvh; background:var(--surface-bg);color:var(--page-fg);border:1px solid var(--page-border);border-radius:20px;box-shadow:0 22px 100px #03152655;overscroll-behavior:contain }
+    #story::backdrop {background:#051927a8;backdrop-filter:blur(5px)}
+    #story header {position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;background:#102939;color:white;padding:16px 22px}
+    #story header small {color:#88e2cb;font-size:.72rem;letter-spacing:.16em;font-weight:700}
+    #story h2 {font-size:1.25rem;margin:3px 0 0}
+    #story nav,#story-content {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 18px}
+    #story nav {gap:4px;justify-content:center;border-bottom:1px solid var(--page-border)}
+    #story :is(button,select,input) {font:inherit;font-size:.875rem;font-weight:600;max-width:100%;padding:9px 12px;min-height:42px;border:1px solid var(--page-border);border-radius:10px;background:var(--page-bg);color:var(--page-fg);cursor:pointer}
+    #story nav button {border-color:transparent;padding:7px 10px;background:transparent}
+    #story :is(button[aria-pressed=true],.primary) {background:#086853;color:white}
+    #story button:hover {border-color:var(--page-accent)}
+    #story :focus-visible {outline:3px solid var(--page-accent);outline-offset:1px}
+    #story button:disabled {opacity:.55;cursor:progress}
+    #story-content {padding:20px;line-height:1.7}
+    #story :is(p,h3,output) {width:100%;margin:0;white-space:pre-line;overflow-wrap:anywhere}
+    #story p {font-size:.91rem;margin-bottom:6px}
+    #story output:not(:empty) {display:block;background:var(--page-bg);padding:16px 20px;font-size:.92rem;line-height:1.7}
+    #story shogi-cast {width:min(100%,410px);display:block;margin:auto}
+    #story .trail {display:grid;gap:6px;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+    #story .trail button {text-align:left}
+    #story-content:has(shogi-cast) {justify-content:center}
+    #story-content:has(shogi-cast) h3 {text-align:center}
+
+    #story-content select {flex:1 1 220px}
+    #story-content shogi-cast {flex:0 0 min(100%,410px)}
+    #story-content:has(shogi-cast) select {flex-basis:100%}
+    #story .trail button[aria-pressed=true] {font-weight:750}
+    #story-status {font-variant-numeric:tabular-nums}
+    @media(max-height:750px){#story header {padding:7px 12px} #story header small {display:none} #story h2 {font-size:1rem}}
+    @media(max-width:520px){#story nav {padding:8px} #story nav button {padding:6px;font-size:.81rem} #story-content {padding:14px}}
   </style>
 </head>
-<body>
+<body data-mode="play">
   <header class="topbar">
     <div class="brand">
       <span class="brand-tag">将棋</span>
@@ -382,6 +476,19 @@
     </div>
   </header>
   <p id="voice-credit" hidden></p>
+  <nav class="mode-tabs" role="tablist" aria-label="モード切替">
+    <button type="button" id="tab-play" class="mode-tab" role="tab" aria-selected="true" data-mode="play">対局する</button>
+    <button type="button" id="tab-review" class="mode-tab" role="tab" aria-selected="false" data-mode="review">棋譜を解説</button>
+    <button type="button" id="tab-card" class="mode-tab" role="tab" aria-selected="false" data-mode="card">練習問題・カード</button>
+  </nav>
+  <dialog id="story" aria-labelledby="story-title">
+    <header><div><small>SHOGICAST　/　STUDIO</small><h2 id="story-title">一局を深掘り</h2></div><button id="story-close" class="pill-btn">閉じる</button></header>
+    <nav aria-label="スタジオ機能">
+      <button>駒物語</button><button>次の一手</button><button>分岐対局</button><button>AI検討</button><button>棋風</button><button>新聞・映像</button><button>創作TV</button>
+    </nav>
+    <section id="story-content"></section>
+    <output id="story-status" aria-live="polite"></output>
+  </dialog>
   <dialog id="voice-dialog" aria-labelledby="voice-heading">
     <div class="review-head">
       <h2 class="section-title" id="voice-heading">実況の声</h2>
@@ -407,12 +514,13 @@
   </dialog>
   <dialog id="model-dialog" aria-labelledby="model-heading">
     <div class="review-head">
-      <h2 class="section-title" id="model-heading">ローカルモデル接続</h2>
+      <h2 class="section-title" id="model-heading">パソコンの将棋AI・解説モデルと繋ぐ</h2>
       <button class="pill-btn" id="model-close">閉じる</button>
     </div>
     <p id="model-status" role="status">未接続（内蔵エンジンで動作中）</p>
+    <p>① パソコンで <strong><a href="https://github.com/sakunokyumei/ShogiCast-Runner/releases" target="_blank" rel="noopener">ShogiCast-Runner</a></strong>（<code>StartModel.cmd</code>）や <code>ModelServer.cmd</code> を起動し、② 下の「接続 / 更新」を押すだけです（通常はURL変更不要）。</p>
     <form id="model-form">
-      <label for="model-endpoint">モデルサーバーURL（127.0.0.1 / localhost）
+      <label for="model-endpoint">接続先アドレス（自分のPC内のみ）
         <input type="url" id="model-endpoint" value="http://127.0.0.1:4175" placeholder="http://127.0.0.1:4175">
       </label>
       <div id="model-presets" class="model-presets" aria-label="最近の接続先"></div>
@@ -429,83 +537,157 @@
         <button type="button" id="model-tts-preview" class="pill-btn" hidden>音声モデルを試聴</button>
       </div>
     </div>
-    <p>Windowsでは「ModelServer.cmd」、開発環境では <code>npm run model:server</code> で起動して接続できます。HTTPSの公開サイトからも Chrome / Edge で接続できます（データは端末外へ送信されません）。</p>
+    <p>※ 公開サイト（HTTPS）から直接繋ぐ場合は Chrome / Edge をご利用ください。指し手や棋譜は端末外へ送信されません。</p>
   </dialog>
 
   <main>
     <div id="status-toast" class="toast" hidden role="status"></div>
 
-    <!-- 1. Live Interactive Broadcast Card -->
-    <section class="viewer" aria-label="対話型次の一手カード">
+    <!-- 1. Live Interactive Broadcast Card / Board -->
+    <section class="viewer" aria-label="将棋盤">
       <shogi-cast id="main-card-player" creator-url="./"></shogi-cast>
+    </section>
+
+    <section id="play-panel" class="studio-box play-panel" aria-label="対局">
+      <div class="review-head">
+        <h2 class="section-title" style="margin:0;">対局する（平手）</h2>
+        <button type="button" class="action-btn" id="play-new">新しく対局</button>
+      </div>
+      <div class="play-status-box">
+        <span id="play-status" role="status" aria-live="polite">0手完了 · あなたの番（▲先手）</span>
+        <small id="play-eval">対戦相手: 内蔵AI</small>
+      </div>
+      <div class="play-actions">
+        <button type="button" class="action-btn" id="play-undo" disabled>待った</button>
+        <button type="button" class="action-btn" id="play-flip">盤面を反転</button>
+        <button type="button" class="action-btn" id="play-resign">投了</button>
+      </div>
+      <div class="play-controls">
+        <label>対局の実況<select id="play-commentary">
+          <option value="off">オフ</option>
+          <option value="captions" selected>字幕</option>
+          <option value="audio">音声と字幕</option>
+        </select></label>
+      </div>
+      <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
+      <div id="play-moves" aria-label="対局の指し手"></div>
+      <div class="play-actions">
+        <button type="button" class="action-btn primary" id="play-review" disabled>この対局を振り返る</button>
+        <button type="button" class="pill-btn" id="play-copy-usi" disabled>棋譜をコピー（USI）</button>
+      </div>
+      <details class="workspace-details" id="play-settings" open>
+        <summary>対局設定</summary>
+        <div class="play-controls">
+          <label>対戦<select id="play-opponent" aria-label="対戦方式">
+            <option value="ai" selected>AIと対局</option>
+            <option value="pvp">2人で指す（交互）</option>
+          </select></label>
+          <label>手番<select id="play-side" aria-label="あなたの手番">
+            <option value="black" selected>▲先手</option>
+            <option value="white">△後手</option>
+          </select></label>
+          <label>強さ<select id="play-level" aria-label="AIの強さ">
+            <option value="entry">はや指し</option>
+            <option value="easy" selected>ふつう (0.5秒)</option>
+            <option value="medium">しっかり (1.5秒)</option>
+            <option value="hard">じっくり (3秒)</option>
+          </select></label>
+          <button type="button" class="pill-btn" id="play-open-models">ローカルモデル</button>
+        </div>
+      </details>
     </section>
 
     <section id="review" class="review" hidden aria-label="一局解説">
       <div class="review-head">
         <h2 id="review-title">一局解説</h2>
-        <button class="action-btn" id="review-exit">この手をカードにする</button>
+        <button class="pill-btn" id="review-close">読み込みに戻る</button>
       </div>
-      <div class="transport">
-        <button class="action-btn" id="review-start">初期</button>
-        <button class="action-btn" id="review-prev">前へ</button>
-        <button class="action-btn primary" id="review-play">▶ 再生</button>
-        <button class="action-btn" id="review-next">次へ</button>
-        <button class="action-btn" id="review-end">最終</button>
-      </div>
-      <input id="review-seek" type="range" min="0" value="0" aria-label="解説する手数">
-      <small id="review-caption-status" class="caption-status" hidden aria-live="polite"></small>
-      <div id="review-caption" aria-live="polite"></div>
-      <div class="review-performance">
-        <button class="pill-btn" id="review-listen">この手だけ聴く</button>
-        <button class="pill-btn" id="review-digest">▶ 見どころ再生</button>
-        <button class="pill-btn" id="review-scene">次の掛け合いへ</button>
-      </div>
-      <div class="review-settings">
-        <select aria-label="一局解説のスタイル" id="review-style">
-          <option value="tv">大盤解説</option><option value="study">控室検討</option>
-          <option value="hot">熱血実況</option><option value="class">将棋教室</option>
-        </select>
-          <select aria-label="実況の口調" id="review-tone">
-            <option value="live">笑いあり</option><option value="spicy">辛口・笑いあり</option>
-            <option value="calm">落ち着いた解説</option>
-          </select>
-          <select aria-label="再生間隔" id="review-speed">
-          <option value="1">標準</option><option value="2">速め</option><option value="5">早送り</option>
-        </select>
-        <label><input type="checkbox" id="review-voice" checked>音声</label>
-        <label><input type="checkbox" id="review-flip">反転</label>
+      <div class="review-playback" role="group" aria-label="再生">
+        <div class="transport">
+          <button class="action-btn" id="review-start" aria-label="開始局面へ">初期</button>
+          <button class="action-btn" id="review-prev" aria-label="前の手">前へ</button>
+          <button class="action-btn primary" id="review-play">▶ 再生</button>
+          <button class="action-btn" id="review-next" aria-label="次の手">次へ</button>
+          <button class="action-btn" id="review-end" aria-label="最終局面へ">最終</button>
+        </div>
+        <input id="review-seek" type="range" min="0" value="0" aria-label="解説する手数">
+        <div class="review-time-row">
+          <small id="review-move-time" hidden></small>
+          <small id="review-clock" hidden></small>
+        </div>
+        <div class="review-settings">
+          <label class="replay-mode">再生方法<select aria-label="実況の進行" id="review-pacing" aria-describedby="review-pacing-hint">
+            <option value="broadcast">中継テンポ</option><option value="complete">全手解説</option>
+          </select></label>
+          <label><input type="checkbox" id="review-voice" checked>音声</label>
+        </div>
+        <small id="review-pacing-hint"></small>
       </div>
       <p id="review-theme"></p>
-      <div id="review-ai">
-        <div id="review-model-bar" class="review-model-bar">
-          <span id="review-model-summary">思考: 内蔵</span>
-          <label id="review-engine-wrap" hidden>思考<select id="review-engine-select" aria-label="思考モデル"></select></label>
-          <label id="review-commentary-wrap" hidden>解説<select id="review-commentary-select" aria-label="解説モデル"></select></label>
-          <button type="button" id="review-open-models" class="pill-btn">ローカルモデル接続</button>
-        </div>
-        <div class="review-head"><strong id="review-score"></strong><small id="review-progress"></small></div>
-        <canvas id="review-chart" width="960" height="140" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
-        <p id="review-best"></p>
-        <button id="review-compare" class="pill-btn" hidden>AIの手順を盤上で見る</button>
-        <button id="review-actual" class="pill-btn" hidden>本譜からの読み筋</button>
-        <div id="review-deep-options">
-          <select id="review-budget" aria-label="1局面の思考時間">
-            <option value="1000">1秒 / 手</option><option value="5000" selected>5秒 / 手</option>
-            <option value="15000">15秒 / 手</option><option value="60000">60秒 / 手</option>
-          </select>
-          <button class="action-btn primary" id="review-deep">この手を深読み</button>
-          <button class="pill-btn" id="review-deep-all">全手を深読み</button>
-          <button class="pill-btn" id="review-deep-stop" hidden>停止</button>
-        </div>
-        <small id="review-deep-info" role="status"></small>
-        <small id="review-depth"></small>
-        <small>先手がプラス、歩は100点。通常は原則2手読み。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
+      <small id="review-caption-status" class="caption-status" hidden aria-live="polite"></small>
+      <div id="review-caption" class="commentary-caption" aria-live="polite"></div>
+      <div class="review-performance">
+        <button class="pill-btn" id="review-studio" hidden>一局を深掘り</button>
+        <button class="pill-btn" id="review-listen">この手だけ聴く</button>
+        <button class="pill-btn" id="review-digest">▶ 見どころ再生</button>
+        <button class="pill-btn" id="review-key">次の見どころへ</button>
+        <button class="pill-btn" id="review-scene">次の掛け合いへ</button>
       </div>
-      <div class="review-head"><strong>指し手と解説</strong><button class="pill-btn" id="review-key">次の見どころへ</button></div>
-      <button class="pill-btn" id="review-save">全手の実況台本を保存（TXT）</button>
-      <small>全指し手を含みます。共有前に内容をご確認ください。</small>
-      <div id="review-list"></div>
-      <button class="action-btn" id="review-close">カード作成・棋譜読み込みに戻る</button>
+      <details class="workspace-details">
+        <summary>実況・表示の設定</summary>
+        <div class="review-settings">
+          <label><input type="checkbox" id="review-quiz">見どころ再生で次の一手を出題</label>
+          <label><input type="checkbox" id="review-verified">外部実況を盤面確認済みの文に限定</label>
+          <label>解説役<select aria-label="一局解説のスタイル" id="review-style">
+            <option value="tv">大盤解説</option><option value="study">控室検討</option>
+            <option value="hot">熱血実況</option><option value="class">将棋教室</option>
+          </select></label>
+          <label>口調<select aria-label="実況の口調" id="review-tone">
+            <option value="live">笑いあり</option><option value="spicy">辛口・笑いあり</option>
+            <option value="calm">落ち着いた解説</option>
+          </select></label>
+          <label><span id="review-speed-label">記録のない手の速さ</span><select aria-labelledby="review-speed-label" id="review-speed">
+            <option value="1">標準</option><option value="2">速め</option><option value="5">早送り</option>
+          </select></label>
+          <label><input type="checkbox" id="review-flip">盤面を反転</label>
+        </div>
+      </details>
+      <details class="workspace-details" open>
+        <summary>局面の解析</summary>
+        <div id="review-ai">
+          <div id="review-model-bar" class="review-model-bar">
+            <span id="review-model-summary">思考: 内蔵</span>
+            <label id="review-engine-wrap" hidden>思考<select id="review-engine-select" aria-label="思考モデル"></select></label>
+            <label id="review-commentary-wrap" hidden>解説<select id="review-commentary-select" aria-label="解説モデル"></select></label>
+            <button type="button" id="review-open-models" class="pill-btn">ローカルモデル接続</button>
+          </div>
+          <div class="review-head"><strong id="review-score"></strong><small id="review-progress"></small></div>
+          <canvas id="review-chart" width="960" height="140" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
+          <p id="review-best"></p>
+          <button id="review-compare" class="pill-btn" hidden>AIの手順を盤上で見る</button>
+          <button id="review-actual" class="pill-btn" hidden>本譜からの読み筋</button>
+          <div id="review-deep-options">
+            <select id="review-budget" aria-label="1局面の思考時間">
+              <option value="1000">1秒 / 手</option><option value="5000" selected>5秒 / 手</option>
+              <option value="15000">15秒 / 手</option><option value="60000">60秒 / 手</option>
+            </select>
+            <button class="action-btn primary" id="review-deep">この手を深読み</button>
+            <button class="pill-btn" id="review-deep-all">全手を深読み</button>
+            <button class="pill-btn" id="review-deep-stop" hidden>停止</button>
+          </div>
+          <small id="review-deep-info" role="status"></small>
+          <small id="review-depth"></small>
+          <small>先手がプラス、歩は100点。通常は原則2手読みのため、対局中と読みの深さや評価値が異なる場合があります。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
+        </div>
+      </details>
+      <details class="workspace-details" open>
+        <summary>指し手と解説</summary>
+        <div id="review-list"></div>
+      </details>
+      <div class="review-performance" role="group" aria-label="書き出し">
+        <button class="pill-btn" id="review-exit">この手をカードにする</button>
+        <button class="pill-btn" id="review-save">全手の実況台本を保存（TXT）</button>
+      </div>
     </section>
     <section class="samples-box">
       <h2 class="section-title">練習問題を選ぶ</h2>
@@ -540,17 +722,17 @@
         <div id="studio-step-2" class="form-grid" hidden>
           <button type="button" class="action-btn primary" id="review-open">一局解説に戻る</button>
           <div>
-            <label>② 自動抽出された勝負所（ワンタップ選択）</label>
+            <label>注目の局面に移動</label>
             <div id="highlights-row" class="highlights-wrap"></div>
           </div>
 
           <div>
-            <label for="ply-slider">手数スライダー：<span id="ply-label"></span></label>
+            <label for="ply-slider">出題する手：<span id="ply-label"></span></label>
             <input type="range" id="ply-slider" min="0" max="100" value="0" style="width:100%;">
           </div>
         </div>
         <details id="edit-details">
-          <summary>本譜・別案と解説を編集する（答えを表示）</summary>
+          <summary>カードを編集（任意・答えを表示）</summary>
           <div class="form-grid">
           <div class="two-col">
             <div>
@@ -564,7 +746,7 @@
           </div>
         <div class="two-col">
           <div>
-            <label for="persona-select">③ 初期の解説スタイル（雰囲気）</label>
+            <label for="persona-select">解説スタイル</label>
             <select id="persona-select"></select>
           </div>
           <div>
@@ -619,6 +801,7 @@
     <a href="./LICENSE.txt">MIT License</a> ・ <a href="./tsshogi-LICENSE.txt">tsshogi</a> ｜ PNGをドロップするとカードを復元できます
   </footer>
 
+  <script defer src="./studio.min.js"></script>
   <script type="module" src="./app.min.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
