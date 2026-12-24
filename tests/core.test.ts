@@ -77,6 +77,13 @@ describe('shogi-cast core OSS guarantees', () => {
     expect(restored.note).not.toContain('<');
   });
 
+  it('skips quiet opening moves when suggesting short-game cards', () => {
+    const start = 'position startpos moves 7g7f 3a4b 2g2f 5a6b 2f2e 4a3b';
+    expect(parseAndSanitizeGame(start).highlights).toEqual([]);
+    const game = parseAndSanitizeGame(start + ' 2e2d 2c2d 2h2d P*2c');
+    expect(game.highlights.map((h) => h.ply)).toEqual([8]);
+  });
+
   it('enforces Privacy-by-Design: strips player names, tournament headers, and comments on KIF parse', async () => {
     const privateKif = `
 開始日時：2026/12/14 10:00:00
