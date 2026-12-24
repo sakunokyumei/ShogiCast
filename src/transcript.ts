@@ -11,6 +11,7 @@ export function transcript(
   persona: PersonaId = 'tv',
   tone: Tone = 'live',
   digest = false,
+  narration = (n: number) => studioDialogue(frames, scores, n, persona, tone),
 ) {
   const plies = digest ? highlights(frames, scores) : frames.map((_, i) => i + 1);
   const complete = frames.every((_, i) => scores[i]);
@@ -19,7 +20,7 @@ export function transcript(
       'ShogiCast　' + (digest ? '見どころ' : '一局解説') + '（全' + frames.length + '手）',
       '自動生成の実況です。' + (complete ? '' : '未解析の手を含みます。'),
       ...plies.map((n) =>
-        studioDialogue(frames, scores, n, persona, tone)
+        narration(n)
           .map((l) => l.speakerLabel + '　' + l.text)
           .join('\n'),
       ),

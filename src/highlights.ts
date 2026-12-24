@@ -13,7 +13,7 @@ export function highlights(frames: Frame[], scores: (Evaluation | undefined)[]) 
     if (f.theme && f.theme !== frames[i - 1]?.theme && !frames[i - 1]?.theme) return 7;
     if (f.story && f.usi[1] === '*') return 8;
     if (a && a.loss >= 600 && a.reply) return 8;
-    if (f.feature === 'fork' || f.responses === 1) return 7;
+    if (f.feature === 'fork' || f.tactic || f.responses === 1) return 7;
     if (f.story || f.theme !== frames[i - 1]?.theme) return 6;
     if (f.feature || f.promoted || f.check) return 5;
     if (f.capture || f.important) return 3;

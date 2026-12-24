@@ -14,6 +14,8 @@ import {
 import { listLegalMoves, PIECE_VALUE as value } from './moves';
 
 export interface Evaluation {
+  depth?: number;
+  actualLine?: string[];
   /** Signed distance from the root, positive for the mover's mating line. */
   actualMateDistance?: number;
   bestMateDistance?: number;

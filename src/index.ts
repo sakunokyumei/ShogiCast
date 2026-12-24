@@ -1,7 +1,7 @@
 export { Color, Move, PieceType, Position, Square } from 'tsshogi';
 export { analyse, type Evaluation } from './analysis';
 export * from './audio';
-export { describeGame, type Frame, judgement } from './broadcast';
+export { bestMoveRationale, describeGame, type Frame, judgement } from './broadcast';
 export * from './cartridge-png';
 export * from './codec';
 export * from './commentary';
@@ -11,6 +11,7 @@ export { highlights } from './highlights';
 export * from './model-client';
 export * from './model-protocol';
 export * from './moves';
+export * from './play-state';
 export * from './pronunciation';
 export * from './samples';
 export * from './sanitizer';
