@@ -55,6 +55,7 @@ try {
   assert.equal((await response).status(), 200);
   await page.click('#voice-close');
   assert.equal(voices.length, 4);
+  await page.click('#tab-review');
   await page.click('#load-sample-kif-btn');
   await page.click('#review-listen');
   await page.getByText('この手だけ聴く', { exact: true }).waitFor({ timeout: 50000 });

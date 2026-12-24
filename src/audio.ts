@@ -1,7 +1,8 @@
+import { smoothSpokenProsody } from './pronunciation';
 import type { DialogueLine, Language } from './types';
 import { type Pair, synthesize } from './voicevox';
 
-export type VoiceEngineTier = 'os-neural' | 'kokoro-ai' | 'voicevox' | 'natural';
+export type VoiceEngineTier = 'os-neural' | 'kokoro-ai' | 'voicevox' | 'natural' | 'local-model';
 
 /**
  * 3-Tier Audio Engine:
@@ -17,12 +18,17 @@ export class ShogiBroadcastAudio {
   #pair: Pair = { commentator: 11, listener: 14 };
   #request?: AbortController;
   #next?: { key: string; request: AbortController; data: Promise<ArrayBuffer | null> };
+  #externalTts?: (line: DialogueLine, signal: AbortSignal) => Promise<ArrayBuffer>;
+  #externalTtsLabel = '';
   clearNext() {
     this.#next?.request.abort();
     this.#next = undefined;
   }
   get localStudio() {
-    return this.#tier === 'voicevox' || this.#tier === 'natural';
+    return this.#tier === 'voicevox' || this.#tier === 'natural' || this.#tier === 'local-model';
+  }
+  get externalTtsLabel() {
+    return this.#externalTtsLabel;
   }
 
   useNatural() {
@@ -31,7 +37,19 @@ export class ShogiBroadcastAudio {
     this.#tier = 'natural';
   }
 
+  useExternalTts(
+    render: (line: DialogueLine, signal: AbortSignal) => Promise<ArrayBuffer>,
+    label: string,
+  ) {
+    this.clearNext();
+    this.stopSpeech();
+    this.#externalTts = render;
+    this.#externalTtsLabel = label;
+    this.#tier = 'local-model';
+  }
+
   async #render(line: DialogueLine, id: number, signal: AbortSignal) {
+    if (this.#tier === 'local-model' && this.#externalTts) return this.#externalTts(line, signal);
     if (this.#tier !== 'natural') return synthesize(line, id, signal);
     const response = await fetch('/natural.wav', {
       method: 'POST',
@@ -50,13 +68,33 @@ export class ShogiBroadcastAudio {
     return response.arrayBuffer();
   }
 
+  async #renderWithRetry(line: DialogueLine, id: number, signal: AbortSignal) {
+    try {
+      return await this.#render(line, id, signal);
+    } catch {
+      if (signal.aborted) return null;
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', done);
+          resolve();
+        };
+        const timer = window.setTimeout(done, 150);
+        signal.addEventListener('abort', done, { once: true });
+      });
+      if (signal.aborted) return null;
+      return this.#render(line, id, signal).catch(() => null);
+    }
+  }
+
   prepareNext(line: DialogueLine) {
     this.clearNext();
     if (!this.localStudio || this.#muted) return;
     const request = new AbortController();
     const id = line.role === 'listener' ? this.#pair.listener : this.#pair.commentator;
+    const cacheTag = this.#tier === 'local-model' ? this.#externalTtsLabel : id;
     this.#next = {
-      key: JSON.stringify([id, line]),
+      key: JSON.stringify([cacheTag, line]),
       request,
       data: this.#render(line, id, request.signal).catch(() => null),
     };
@@ -70,6 +108,7 @@ export class ShogiBroadcastAudio {
     this.#tier = 'voicevox';
   }
   #cancelPause?: () => void;
+  #finishUtterance?: () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   #kokoroInstance: any = null;
   #kokoroLoading = false;
@@ -198,6 +237,7 @@ export class ShogiBroadcastAudio {
     this.#request?.abort();
     this.#request = undefined;
     this.#cancelPause?.();
+    this.#finishUtterance?.();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -279,6 +319,20 @@ export class ShogiBroadcastAudio {
     return (this.#tier !== 'os-neural' && lang === 'ja') || !!this.#pickOsVoices(lang).commentator;
   }
 
+  #waitForOsVoices(): Promise<void> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return Promise.resolve();
+    if (window.speechSynthesis.getVoices().length > 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        window.speechSynthesis.removeEventListener?.('voiceschanged', done);
+        resolve();
+      };
+      const timer = window.setTimeout(done, 400);
+      window.speechSynthesis.addEventListener?.('voiceschanged', done, { once: true });
+    });
+  }
+
   #pickOsVoices(lang: Language): {
     commentator: SpeechSynthesisVoice | null;
     listener: SpeechSynthesisVoice | null;
@@ -334,11 +388,13 @@ export class ShogiBroadcastAudio {
     lines: DialogueLine[],
     lang: Language = 'ja',
     onLineChange?: (index: number) => void,
+    canStartLine?: () => boolean,
   ): Promise<void> {
     this.stopSpeech();
     if (this.#muted || lines.length === 0) return;
 
     const sessionId = ++this.#speakingId;
+    const canSpeak = () => this.#speakingId === sessionId && (canStartLine?.() ?? true);
     const localStudio = this.localStudio && lang === 'ja';
     // The local studio handles laughter and the following phrase in one utterance.
     const parts = lines.flatMap((line, index) => {
@@ -368,8 +424,9 @@ export class ShogiBroadcastAudio {
         const prepare = (i: number) => {
           const l = parts[i].line;
           const id = l.role === 'listener' ? this.#pair.listener : this.#pair.commentator;
+          const cacheTag = this.#tier === 'local-model' ? this.#externalTtsLabel : id;
           const next = this.#next;
-          if (i === 0 && next?.key === JSON.stringify([id, l])) {
+          if (i === 0 && next?.key === JSON.stringify([cacheTag, l])) {
             this.#next = undefined;
             controller.signal.addEventListener('abort', () => next.request.abort(), { once: true });
             return next.data
@@ -377,16 +434,16 @@ export class ShogiBroadcastAudio {
               .catch(() => null);
           }
           this.clearNext();
-          return this.#render(l, id, controller.signal)
-            .then((data) => ctx.decodeAudioData(data))
+          return this.#renderWithRetry(l, id, controller.signal)
+            .then((data) => (data ? ctx.decodeAudioData(data) : null))
             .catch(() => null);
         };
         let pending = localStudio ? prepare(0) : undefined;
         for (let i = 0; i < parts.length; i++) {
-          if (this.#speakingId !== sessionId) return;
+          if (!canSpeak()) return;
           const { line, index } = parts[i];
           if (line.pauseMs) await this.#pause(line.pauseMs);
-          if (this.#speakingId !== sessionId) return;
+          if (!canSpeak()) return;
           const voiceId = line.role === 'listener' ? 'jf_alpha' : 'jm_kumo';
           try {
             let buf: AudioBuffer;
@@ -394,18 +451,20 @@ export class ShogiBroadcastAudio {
               const decoded = await pending;
               if (!decoded) throw new Error('音声を生成できませんでした');
               buf = decoded;
-              if (this.#speakingId !== sessionId) return;
+              if (!canSpeak()) return;
               // Limit speculative synthesis to the next line of the current dialogue.
               if (i + 1 < parts.length) pending = prepare(i + 1);
             } else {
-              const audioObj = await this.#kokoroInstance.generate(line.speechText ?? line.text, {
-                voice: voiceId,
-              });
+              const rawText = line.speechText ?? line.text;
+              const audioObj = await this.#kokoroInstance.generate(
+                lang === 'ja' ? smoothSpokenProsody(rawText) : rawText,
+                { voice: voiceId },
+              );
               const samples: Float32Array = audioObj.audio;
               buf = ctx.createBuffer(1, samples.length, audioObj.sampling_rate || 24000);
               buf.getChannelData(0).set(samples);
             }
-            if (this.#speakingId !== sessionId) return;
+            if (!canSpeak()) return;
             onLineChange?.(index);
 
             await new Promise<void>((resolve) => {
@@ -418,7 +477,7 @@ export class ShogiBroadcastAudio {
               src.start();
             });
           } catch {
-            if (this.#speakingId !== sessionId) return;
+            if (!canSpeak()) return;
             start = i;
             controller.abort();
             this.useOsNeuralVoice();
@@ -436,6 +495,9 @@ export class ShogiBroadcastAudio {
     // Tier 1: Instant 0MB OS Neural TTS with dual-persona pitch/rate separation
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
+    await this.#waitForOsVoices();
+    if (!canSpeak()) return;
+
     const { commentator, listener } = this.#pickOsVoices(lang);
     if (!commentator || !listener) {
       onLineChange?.(-1);
@@ -444,12 +506,13 @@ export class ShogiBroadcastAudio {
     const sameVoice = commentator && listener && commentator.name === listener.name;
 
     for (let i = start; i < parts.length; i++) {
-      if (this.#speakingId !== sessionId) return;
+      if (!canSpeak()) return;
       const { line, index } = parts[i];
       if (line.pauseMs) await this.#pause(line.pauseMs);
-      if (this.#speakingId !== sessionId) return;
+      if (!canSpeak()) return;
       onLineChange?.(index);
-      const textToRead = line.speechText ?? line.text;
+      const rawText = line.speechText ?? line.text;
+      const textToRead = lang === 'ja' ? smoothSpokenProsody(rawText) : rawText;
 
       await new Promise<void>((resolve) => {
         const utter = new SpeechSynthesisUtterance(textToRead);
@@ -479,8 +542,13 @@ export class ShogiBroadcastAudio {
           utter.volume = 0.92;
           utter.rate = 0.93;
         }
-        utter.onend = () => resolve();
-        utter.onerror = () => resolve();
+        const finish = () => {
+          utter.onend = utter.onerror = null;
+          this.#finishUtterance = undefined;
+          resolve();
+        };
+        this.#finishUtterance = finish;
+        utter.onend = utter.onerror = finish;
         window.speechSynthesis.speak(utter);
       });
     }

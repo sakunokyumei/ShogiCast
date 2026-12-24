@@ -31,6 +31,8 @@ jobs:
       - run: npm run check
       - run: npm run test:browser
         if: runner.os == 'Linux'
+      - run: npm run test:model-browser
+        if: runner.os == 'Linux'
       - run: python scripts/release.py
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -42,7 +44,7 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@v3
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: runner.os == 'Linux' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
           path: ./docs
 
@@ -60,7 +62,7 @@ jobs:
       - run: npm audit --prefix scripts/natural --audit-level=high
 
   deploy-pages:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: [verify, audit]
     permissions:
       contents: read

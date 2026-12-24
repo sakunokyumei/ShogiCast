@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify tag matches package.json version
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          if [ "$TAG_VER" != "$PKG_VER" ]; then
+            echo "Tag ($TAG_VER) does not match package.json version ($PKG_VER)" >&2
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test:browser
+      - run: npm run test:model-browser
+      - run: npm audit --audit-level=high
+      - run: npm audit --prefix scripts/natural --audit-level=high
+      - run: python scripts/release.py
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          ver = tag.lstrip("v")
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", re.M | re.S)
+          m = pattern.search(changelog)
+          body = m.group(1).strip() if m else f"Release {tag}"
+          sums = Path("SHA256SUMS").read_text(encoding="ascii").strip()
+          notes = (
+              f"{body}\n\n"
+              f"## Live Web App\n"
+              f"https://sakunokyumei.github.io/ShogiCast/\n\n"
+              f"## Checksums (SHA-256)\n"
+              f"```text\n{sums}\n```\n"
+          )
+          Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" shogi-cast.html shogi-cast-source.zip SHA256SUMS --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "ShogiCast $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              shogi-cast.html \
+              shogi-cast-source.zip \
+              SHA256SUMS \
+              --title "ShogiCast $GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi

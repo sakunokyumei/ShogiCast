@@ -1,5 +1,7 @@
 # ShogiCast
 
+**Try the Live Web App**: https://sakunokyumei.github.io/ShogiCast/
+
 [日本語](./README.md) · [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Code of Conduct](./CODE_OF_CONDUCT.md)
 
 **ShogiCast** is a zero-backend, privacy-first Shogi commentary studio, Next-Move Card creator, Web Component, and batch CLI. Load any KIF / KI2 / CSA / JKF / USI / SFEN game record to get move-by-move Japanese commentary, dual-speaker broadcast dialogue, local search evaluation, highlights, and shareable interactive cards — all running 100% locally in your browser or Node.js.
@@ -8,8 +10,9 @@
 
 | Goal | How to run |
 | --- | --- |
-| Try immediately with zero install | Open [shogi-cast.html](./shogi-cast.html) in Chrome or any modern browser |
+| Play a full game or review a record | Open the [Live Web App](https://sakunokyumei.github.io/ShogiCast/) (starts on a standard Hirate board vs AI / Local Model / 2P with 1-click post-game review; offline standalone: [shogi-cast.html](./shogi-cast.html)) |
 | Listen to local dual-speaker AI voices | Extract the source ZIP and run `NaturalVoice.cmd` / `VOICEVOX.cmd` (Windows) or `npm run studio:natural` / `npm run studio:voicevox` (macOS / Linux / Windows) |
+| Connect external engines / Ollama | Run `ModelServer.cmd` (Windows) or `npm run model:server` (or a custom `shogicast/v1` server) and connect via **ローカルモデル** ([Protocol Spec](./docs/PROTOCOL.md)) |
 | Batch-analyse multiple game records | Use the CLI: `shogi-cast game1.kif game2.csa > commentary.txt` |
 | Embed interactive cards in your site | Use `<shogi-cast>` Web Component or the ESM SDK |
 
@@ -19,6 +22,7 @@
 - **Privacy by Design**: Strips player names, tournament titles, dates, venues, and private comments immediately upon parsing. Shared URLs use hash fragments (`#c=...`) by default so card data never hits server logs.
 - **Cartridge PNG & Short Teaser Video**: Export a 1080×1080 board PNG with the compressed card token embedded in a PNG `tEXt` chunk (drop the PNG back into ShogiCast to restore and play), or record a 4-second looping teaser video client-side via Canvas + MediaRecorder.
 - **Local Search Engine**: Fast 2-ply tactical/mate evaluation for full-game review plus an interactive deep-search worker (iterative deepening, PVS, quiescence search, transposition table).
+- **Japanese Game Commentary**: Follows opening move sequences and recognizes rook setups, silver attacks, and castles from the board. Explains discovered attacks and engine reply ideas with concrete squares and pieces. Includes original practice games. Broadcast mode follows recorded move times in real time. Live captions are on by default. Optional narration announces your move before the AI reply and skips stale commentary. Scores use Black’s perspective and may differ with search depth.
 - **Accessible & Internationalized Cards**: Keyboard board navigation (`Tab`, Arrow keys, `Enter`/`Space`), English card UI toggle, and optional international piece notation overlay.
 
 ## Web Component & SDK
@@ -52,17 +56,33 @@ node scripts/cli.mjs --digest --style class --tone calm --ms 250 game.csa
 
 Options: `--style tv|study|hot|class`, `--tone live|calm|spicy`, `--digest` (highlights only), `--ms 0..10000` (per-move deep search budget).
 
+## Local Model Hub (Ollama / External Repos)
+
+ShogiCast separates the **UI / Broadcast interface** from interchangeable **local models** (search engines, local LLM commentary, TTS voices) over [ShogiCast Model Protocol v1](./docs/PROTOCOL.md). You can connect external repositories or the built-in reference hub directly from the topbar **ローカルモデル** button (including from the live HTTPS GitHub Pages app on Chrome / Edge):
+
+```sh
+npm run model:server                                  # Built-in reference engine
+npm run model:server -- --ollama-model qwen2.5:7b    # Add local Ollama commentary
+npm run model:server -- --natural                    # Add Supertonic 3 local TTS
+```
+
+On Windows, extracted ZIP releases can launch `ModelServer.cmd` directly with zero build step. Client and server both enforce strict loopback-only URLs (`127.0.0.1` / `localhost` / `[::1]`), `Host` validation, and explicit `Origin` allowlists.
+
 ## Development
 
 ```sh
 npm ci
-npm run check        # typecheck + unit tests + build (with 80 KiB budget) + npm package test
-npm run lint         # Biome lint & format check
-npm run size         # inspect bundle size breakdown
-npm run test:browser # Playwright E2E test (Chrome / Edge)
-npm run serve        # local preview at http://127.0.0.1:4173/
+npm run check              # typecheck + lint + unit tests + build (<= 80 KiB) + npm package test
+npm run test:browser       # Playwright E2E test (Chrome / Edge)
+npm run test:model-browser # Playwright E2E test for Local Model Hub
+npm run size               # inspect bundle size breakdown
+npm run serve              # local preview at http://127.0.0.1:4173/
 ```
 
 ## License
 
 [MIT](./LICENSE) · Board & record parsing powered by [tsshogi](./docs/tsshogi-LICENSE.txt) (MIT). Optional on-demand voice models (Supertonic 3, VOICEVOX, Kokoro-82M) are not bundled and remain subject to their respective licenses.
+
+## Story Studio
+
+Open 一局を深掘り during a game review to follow individual pieces, predict moves, play a branch, compare engines and export a position card, style report or silent highlight videos. ShogiCast TV can generate exhibitions with the companion Runner. Newspaper PNGs carry one position and up to three moves.
