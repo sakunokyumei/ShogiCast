@@ -39,15 +39,14 @@ const lines:string=transcript(describeGame(game),[analyse(game.initialSfen,'7g7f
 if(!lines.includes('７六歩')) throw Error(lines);
 `,
 );
-node([
-  resolve('node_modules/typescript/bin/tsc'),
-  '--module',
-  'nodenext',
-  '--target',
-  'es2022',
-  '--strict',
-  'consumer.mts',
-]);
+writeFileSync(
+  join(cwd, 'tsconfig.json'),
+  JSON.stringify({
+    compilerOptions: { module: 'NodeNext', target: 'ES2022', strict: true },
+    files: ['consumer.mts'],
+  }),
+);
+node([resolve('node_modules/typescript/bin/tsc'), '--project', 'tsconfig.json']);
 node(['consumer.mjs']);
 writeFileSync(
   join(cwd, 'input.kif'),
