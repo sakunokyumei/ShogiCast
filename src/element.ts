@@ -584,7 +584,7 @@ export class ShogiCastElement extends BaseHTMLElement {
     const pos = Position.newBySFEN(sfen);
     if (!pos) return;
     this.#clearTimers();
-    this.#audio.stopSpeech();
+    // Play mode owns speech across board redraws (including an immediate AI reply).
     this.#review = true;
     this.#playInteractive = interactive;
     this.#reviewFlip = flip;

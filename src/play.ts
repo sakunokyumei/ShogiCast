@@ -13,9 +13,10 @@ import {
   toUsiRecord,
   undoPlayMoves,
 } from './play-state';
+import { toSpokenShogiJapanese } from './pronunciation';
 import { parseAndSanitizeGame } from './sanitizer';
 import { studioDialogue } from './studio-dialogue';
-import type { SanitizedGameTimeline } from './types';
+import type { DialogueLine, SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
 
 type OpponentMode = 'ai' | 'pvp';
@@ -153,7 +154,44 @@ export function createPlay(
     renderControls();
   }
 
-  function renderCommentary(speak = false) {
+  let speechEpoch = 0;
+  let humanCall: Promise<void> | undefined;
+
+  function stopCommentary() {
+    speechEpoch++;
+    humanCall = undefined;
+    audio.stopSpeech();
+  }
+
+  async function narrate(lines: DialogueLine[], ai: boolean) {
+    const ticket = ++speechEpoch;
+    const move = frames[frames.length - 1].move;
+    // Only the AI reply waits. A fresh human move supersedes stale AI audio.
+    if (ai && humanCall) await humanCall;
+    if (ticket !== speechEpoch) return;
+    const first = lines[0];
+    const call = audio.speakDialogue([
+      {
+        ...first,
+        text: move,
+        speechText: toSpokenShogiJapanese(move + '。'),
+        pauseMs: 0,
+      },
+    ]);
+    if (!ai) humanCall = call;
+    try {
+      await call;
+    } finally {
+      if (humanCall === call) humanCall = undefined;
+    }
+    if (ticket !== speechEpoch) return;
+    const rest = lines.slice(1);
+    const text = first.text.replace(/^\d+手目、[^。]+。/, '');
+    if (text) rest.unshift({ ...first, text, speechText: toSpokenShogiJapanese(text) });
+    if (rest.length) await audio.speakDialogue(rest);
+  }
+
+  function renderCommentary(speak = false, ai = false) {
     const mode = commentaryMode.value;
     caption.hidden = mode === 'off';
     caption.replaceChildren();
@@ -171,9 +209,13 @@ export function createPlay(
       paragraph.append(label, line.text);
       caption.append(paragraph);
     }
-    if (speak && mode === 'audio' && audio.hasVoice('ja')) {
+    if (speak && mode === 'audio') {
+      if (!audio.hasVoice('ja')) {
+        hooks.notify('日本語の音声が見つかりません。字幕で実況します。');
+        return;
+      }
       player.removeAttribute('muted');
-      void audio.speakDialogue(lines, 'ja').catch(() => {});
+      void narrate(lines, ai).catch(() => {});
     }
   }
 
@@ -195,6 +237,7 @@ export function createPlay(
           : { reason: next.status === 'repetition' ? '千日手' : undefined },
       ),
     );
+    if (!state.movesUsi.length) byId<HTMLDetailsElement>('settings').open = false;
     state = next;
   }
 
@@ -295,25 +338,31 @@ export function createPlay(
     if (myEpoch !== epoch || !isAiTurn()) return;
 
     const chosenMove = (result?.best && legal.find((m) => m.usi === result.best)) || legal[0];
+    const side = state.turn;
     playMove(chosenMove.usi);
     player.audioEngine.playKomaSnap(chosenMove.promote || !!chosenMove.capturedPieceType);
 
     if (result) {
       const depthLabel = 'depth' in result ? `深さ${result.depth} / ` : '';
-      lastEngineNote = `${engineUsed}（${depthLabel}評価 ${result.score > 0 ? '+' : ''}${result.score}）`;
+      // score describes the probe move. loss is relative to the moving side.
+      const score =
+        result.score +
+        (chosenMove.usi === fallbackUsi ? 0 : side === Color.BLACK ? result.loss : -result.loss);
+      lastEngineNote = `${engineUsed}（${depthLabel}先手視点 ${score > 0 ? '+' : ''}${score}）`;
     } else {
       lastEngineNote = `対戦相手: ${engineUsed}`;
     }
     renderAll();
-    renderCommentary(true);
+    renderCommentary(true, true);
   }
 
   function startNewGame(syncFlip = false) {
     stopAi();
     state = createPlayState();
+    byId<HTMLDetailsElement>('settings').open = true;
     describeMove = createMoveDescriber(state.sfen);
     frames = [];
-    audio.stopSpeech();
+    stopCommentary();
     renderCommentary();
     lastEngineNote = '';
     if (syncFlip) {
@@ -353,7 +402,7 @@ export function createPlay(
       else popCount = state.turn === humanSide() ? Math.min(2, state.movesUsi.length) : 1;
     }
     state = undoPlayMoves(state, popCount);
-    audio.stopSpeech();
+    stopCommentary();
     rewindCommentary();
     renderCommentary();
     lastEngineNote = '';
@@ -371,7 +420,7 @@ export function createPlay(
     stopAi();
     const loser = opponentMode() === 'ai' ? humanSide() : state.turn;
     state = resignPlay(state, loser);
-    audio.stopSpeech();
+    stopCommentary();
     renderAll();
   };
 
@@ -406,6 +455,7 @@ export function createPlay(
   openModelsBtn.onclick = hooks.openModels;
 
   opponentSel.onchange = () => {
+    stopCommentary();
     stopAi();
     if (opponentMode() === 'ai' && isAiTurn()) {
       renderAll();
@@ -416,7 +466,7 @@ export function createPlay(
   };
 
   commentaryMode.onchange = () => {
-    audio.stopSpeech();
+    stopCommentary();
     renderCommentary();
   };
   sideSel.onchange = () => startNewGame(true);
@@ -432,7 +482,7 @@ export function createPlay(
     deactivate() {
       if (!active) return;
       active = false;
-      audio.stopSpeech();
+      stopCommentary();
       stopAi();
     },
     syncModels() {
