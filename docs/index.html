@@ -373,7 +373,7 @@
     .mode-tab { font:inherit; font-size:.86rem; font-weight:700; padding:7px 14px; border-radius:999px; border:1px solid var(--page-border); background:var(--surface-bg); color:var(--page-fg); cursor:pointer; }
     .mode-tab[aria-selected="true"] { background:#126353; color:#fff; border-color:#126353; }
     .play-panel { display:grid; gap:12px; }
-    #play-caption { margin-top:8px; }
+    @media (max-width:899px) { #play-caption { order:-1; } }
     body:not([data-mode="play"]) #play-caption { display:none; }
     .play-panel button:disabled { opacity:.45; cursor:default; }
     .play-status-box { background:var(--page-bg); border-radius:10px; padding:10px 12px; display:grid; gap:3px; }
@@ -430,6 +430,36 @@
     #model-selectors label.is-empty { opacity:.65; }
     #model-selectors select:disabled { cursor:not-allowed; }
     #voice-credit { text-align:center; font-size:.78rem; color:var(--page-muted); margin:0 12px 12px; overflow-wrap:anywhere; }
+    #story { margin:auto; padding:0; width:min(740px,96vw); max-width:96vw; max-height:92dvh; background:var(--surface-bg);color:var(--page-fg);border:1px solid var(--page-border);border-radius:20px;box-shadow:0 22px 100px #03152655;overscroll-behavior:contain }
+    #story::backdrop {background:#051927a8;backdrop-filter:blur(5px)}
+    #story header {position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;background:#102939;color:white;padding:16px 22px}
+    #story header small {color:#88e2cb;font-size:.72rem;letter-spacing:.16em;font-weight:700}
+    #story h2 {font-size:1.25rem;margin:3px 0 0}
+    #story nav,#story-content {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 18px}
+    #story nav {gap:4px;justify-content:center;border-bottom:1px solid var(--page-border)}
+    #story :is(button,select,input) {font:inherit;font-size:.875rem;font-weight:600;max-width:100%;padding:9px 12px;min-height:42px;border:1px solid var(--page-border);border-radius:10px;background:var(--page-bg);color:var(--page-fg);cursor:pointer}
+    #story nav button {border-color:transparent;padding:7px 10px;background:transparent}
+    #story :is(button[aria-pressed=true],.primary) {background:#086853;color:white}
+    #story button:hover {border-color:var(--page-accent)}
+    #story :focus-visible {outline:3px solid var(--page-accent);outline-offset:1px}
+    #story button:disabled {opacity:.55;cursor:progress}
+    #story-content {padding:20px;line-height:1.7}
+    #story :is(p,h3,output) {width:100%;margin:0;white-space:pre-line;overflow-wrap:anywhere}
+    #story p {font-size:.91rem;margin-bottom:6px}
+    #story output:not(:empty) {display:block;background:var(--page-bg);padding:16px 20px;font-size:.92rem;line-height:1.7}
+    #story shogi-cast {width:min(100%,410px);display:block;margin:auto}
+    #story .trail {display:grid;gap:6px;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+    #story .trail button {text-align:left}
+    #story-content:has(shogi-cast) {justify-content:center}
+    #story-content:has(shogi-cast) h3 {text-align:center}
+
+    #story-content select {flex:1 1 220px}
+    #story-content shogi-cast {flex:0 0 min(100%,410px)}
+    #story-content:has(shogi-cast) select {flex-basis:100%}
+    #story .trail button[aria-pressed=true] {font-weight:750}
+    #story-status {font-variant-numeric:tabular-nums}
+    @media(max-height:750px){#story header {padding:7px 12px} #story header small {display:none} #story h2 {font-size:1rem}}
+    @media(max-width:520px){#story nav {padding:8px} #story nav button {padding:6px;font-size:.81rem} #story-content {padding:14px}}
   </style>
 </head>
 <body data-mode="play">
@@ -451,6 +481,14 @@
     <button type="button" id="tab-review" class="mode-tab" role="tab" aria-selected="false" data-mode="review">棋譜を解説</button>
     <button type="button" id="tab-card" class="mode-tab" role="tab" aria-selected="false" data-mode="card">練習問題・カード</button>
   </nav>
+  <dialog id="story" aria-labelledby="story-title">
+    <header><div><small>SHOGICAST　/　STUDIO</small><h2 id="story-title">一局を深掘り</h2></div><button id="story-close" class="pill-btn">閉じる</button></header>
+    <nav aria-label="スタジオ機能">
+      <button>駒物語</button><button>次の一手</button><button>分岐対局</button><button>AI検討</button><button>棋風</button><button>新聞・映像</button><button>創作TV</button>
+    </nav>
+    <section id="story-content"></section>
+    <output id="story-status" aria-live="polite"></output>
+  </dialog>
   <dialog id="voice-dialog" aria-labelledby="voice-heading">
     <div class="review-head">
       <h2 class="section-title" id="voice-heading">実況の声</h2>
@@ -508,7 +546,6 @@
     <!-- 1. Live Interactive Broadcast Card / Board -->
     <section class="viewer" aria-label="将棋盤">
       <shogi-cast id="main-card-player" creator-url="./"></shogi-cast>
-      <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
     </section>
 
     <section id="play-panel" class="studio-box play-panel" aria-label="対局">
@@ -528,16 +565,17 @@
       <div class="play-controls">
         <label>対局の実況<select id="play-commentary">
           <option value="off">オフ</option>
-          <option value="captions">字幕</option>
+          <option value="captions" selected>字幕</option>
           <option value="audio">音声と字幕</option>
         </select></label>
       </div>
+      <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
       <div id="play-moves" aria-label="対局の指し手"></div>
       <div class="play-actions">
         <button type="button" class="action-btn primary" id="play-review" disabled>この対局を振り返る</button>
         <button type="button" class="pill-btn" id="play-copy-usi" disabled>棋譜をコピー（USI）</button>
       </div>
-      <details class="workspace-details" open>
+      <details class="workspace-details" id="play-settings" open>
         <summary>対局設定</summary>
         <div class="play-controls">
           <label>対戦<select id="play-opponent" aria-label="対戦方式">
@@ -589,6 +627,7 @@
       <small id="review-caption-status" class="caption-status" hidden aria-live="polite"></small>
       <div id="review-caption" class="commentary-caption" aria-live="polite"></div>
       <div class="review-performance">
+        <button class="pill-btn" id="review-studio" hidden>一局を深掘り</button>
         <button class="pill-btn" id="review-listen">この手だけ聴く</button>
         <button class="pill-btn" id="review-digest">▶ 見どころ再生</button>
         <button class="pill-btn" id="review-key">次の見どころへ</button>
@@ -597,6 +636,8 @@
       <details class="workspace-details">
         <summary>実況・表示の設定</summary>
         <div class="review-settings">
+          <label><input type="checkbox" id="review-quiz">見どころ再生で次の一手を出題</label>
+          <label><input type="checkbox" id="review-verified">外部実況を盤面確認済みの文に限定</label>
           <label>解説役<select aria-label="一局解説のスタイル" id="review-style">
             <option value="tv">大盤解説</option><option value="study">控室検討</option>
             <option value="hot">熱血実況</option><option value="class">将棋教室</option>
@@ -636,7 +677,7 @@
           </div>
           <small id="review-deep-info" role="status"></small>
           <small id="review-depth"></small>
-          <small>先手がプラス、歩は100点。通常は原則2手読み。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
+          <small>先手がプラス、歩は100点。通常は原則2手読みのため、対局中と読みの深さや評価値が異なる場合があります。深読みでは時間内に比較できた手数とその先の駒の取り合いを表示します。</small>
         </div>
       </details>
       <details class="workspace-details" open>
@@ -681,17 +722,17 @@
         <div id="studio-step-2" class="form-grid" hidden>
           <button type="button" class="action-btn primary" id="review-open">一局解説に戻る</button>
           <div>
-            <label>② 自動抽出された勝負所（ワンタップ選択）</label>
+            <label>注目の局面に移動</label>
             <div id="highlights-row" class="highlights-wrap"></div>
           </div>
 
           <div>
-            <label for="ply-slider">手数スライダー：<span id="ply-label"></span></label>
+            <label for="ply-slider">出題する手：<span id="ply-label"></span></label>
             <input type="range" id="ply-slider" min="0" max="100" value="0" style="width:100%;">
           </div>
         </div>
         <details id="edit-details">
-          <summary>本譜・別案と解説を編集する（答えを表示）</summary>
+          <summary>カードを編集（任意・答えを表示）</summary>
           <div class="form-grid">
           <div class="two-col">
             <div>
@@ -705,7 +746,7 @@
           </div>
         <div class="two-col">
           <div>
-            <label for="persona-select">③ 初期の解説スタイル（雰囲気）</label>
+            <label for="persona-select">解説スタイル</label>
             <select id="persona-select"></select>
           </div>
           <div>
@@ -760,6 +801,7 @@
     <a href="./LICENSE.txt">MIT License</a> ・ <a href="./tsshogi-LICENSE.txt">tsshogi</a> ｜ PNGをドロップするとカードを復元できます
   </footer>
 
+  <script defer src="./studio.min.js"></script>
   <script type="module" src="./app.min.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

@@ -240,3 +240,15 @@ def list_models():
 def analyze(req: dict):
     return {"score": 0, "best": req["usi"], "pv": [req["usi"]], "loss": 0}
 ```
+
+## 4. ローカルスタジオ拡張（任意）
+
+既存と同じループバック制限、JSON POST とエラー形式を使います。未対応または Alpha 無効の場合は 404 を返せます。
+
+| パス | 入力例 | 応答 |
+| --- | --- | --- |
+| /v1/studio/inspect | `{"sfen":"…","usi":"7g7f"}` | before, after の各値は先手視点の material, activity, guard, pressure, total。facts は合法手の再生から得た文の配列 |
+| /v1/studio/move | `{"sfen":"…","style":"attack"}` | `{"usi":"7g7f"}` |
+| /v1/studio/generate | `{"black":"attack","white":"fortress","plies":80}` | 平手初期局面からの USI 配列 moves、静的評価の逆転数 turns、checks、captures、mate、選定用 score |
+
+棋風は attack、fortress、greedy、novice。plies は1〜160の整数で既定80。生成中の重複要求には429を返します。既存の /v1/commentary/generate は任意の verifiedOnly が true なら sfen と usi から再構成可能な文に制限します。ブラウザも照合し、外部の話者名と読み上げ文を使用しません。
