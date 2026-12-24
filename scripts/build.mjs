@@ -30,44 +30,115 @@ function declarations(sourceDir, targetDir) {
 declarations('dist', 'dist');
 declarations('node_modules/tsshogi/dist/cjs', 'dist/tsshogi');
 
+const minifyCssPlugin = {
+  name: 'minify-component-styles',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]element\.ts$/ }, async (args) => {
+      const src = readFileSync(args.path, 'utf8');
+      const m = /const COMPONENT_STYLES = `([\s\S]*?)`;/.exec(src);
+      if (!m) return null;
+      const min = (await esbuild.transform(m[1], { loader: 'css', minify: true })).code.trim();
+      return {
+        contents: src.replace(m[0], `const COMPONENT_STYLES = ${JSON.stringify(min)};`),
+        loader: 'ts',
+      };
+    });
+  },
+};
+
 // 1. Standalone Web Component & Core SDK for npm / jsDelivr CDN (<shogi-cast>)
 const embedBuild = await esbuild.build({
   entryPoints: ['src/index.ts'],
   outfile: 'dist/embed.min.js',
   bundle: true,
   minify: true,
+  charset: 'utf8',
+  plugins: [minifyCssPlugin],
   metafile: true,
   format: 'esm',
   target: ['es2022'],
 });
+
+const workerTsshogiPlugin = {
+  name: 'worker-tsshogi-slim',
+  setup(build) {
+    build.onResolve({ filter: /^tsshogi$/ }, () => ({
+      path: 'tsshogi-worker-slim',
+      namespace: 'worker-tsshogi',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'worker-tsshogi' }, () => ({
+      resolveDir: process.cwd(),
+      contents: [
+        'color',
+        'direction',
+        'piece',
+        'square',
+        'move',
+        'board',
+        'hand',
+        'position',
+        'text',
+      ]
+        .map((m) => `export * from './node_modules/tsshogi/dist/esm/${m}.mjs';`)
+        .join('\n'),
+      loader: 'js',
+    }));
+  },
+};
 
 // 2. Full Zero-Backend Studio + Viewer bundle for GitHub Pages / Cloudflare Pages
 const worker = await esbuild.build({
   entryPoints: ['src/review-worker.ts'],
   bundle: true,
   minify: true,
+  charset: 'utf8',
+  plugins: [workerTsshogiPlugin],
   write: false,
   format: 'iife',
   target: ['es2022'],
 });
+const workerText = worker.outputFiles[0].text;
+writeFileSync('docs/review-worker.js', workerText);
+
+const studioBuild = await esbuild.build({
+  entryPoints: ['src/studio.ts'],
+  outfile: 'docs/studio.min.js',
+  bundle: true,
+  minify: true,
+  charset: 'utf8',
+  format: 'iife',
+  target: ['es2022'],
+  metafile: true,
+});
 const appBuild = await esbuild.build({
   entryPoints: ['src/app.ts'],
-  define: { __REVIEW_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
+  define: { __REVIEW_WORKER__: '""' },
   outfile: 'docs/app.min.js',
   bundle: true,
   minify: true,
+  charset: 'utf8',
+  plugins: [minifyCssPlugin],
   metafile: true,
   format: 'esm',
   target: ['es2022'],
 });
 
 copyFileSync('dist/embed.min.js', 'docs/embed.min.js');
+const standaloneWorkerScript = `window.__SC_WORKER__=${JSON.stringify(workerText).replace(/<\/script/gi, '<\\/script')};`;
 const standalone = readFileSync('docs/index.html', 'utf8')
+  .replace(
+    '<script defer src="./studio.min.js"></script>',
+    () =>
+      '<script>' +
+      readFileSync('docs/studio.min.js', 'utf8').replace(/<\/script/gi, '<\\/script') +
+      '</script>',
+  )
   .replace('<link rel="manifest" href="./manifest.webmanifest">', '')
   .replace(
     '<script type="module" src="./app.min.js"></script>',
     () =>
       '<script type="module">' +
+      standaloneWorkerScript +
       readFileSync('docs/app.min.js', 'utf8').replace(/<\/script/gi, '<\\/script') +
       '</script>',
   )
@@ -86,7 +157,14 @@ for (const dir of ['docs', 'dist']) {
   copyFileSync('LICENSE', dir + '/LICENSE.txt');
 }
 const hash = createHash('sha256');
-for (const name of ['index.html', 'app.min.js', 'manifest.webmanifest', 'sw.template.js']) {
+for (const name of [
+  'index.html',
+  'app.min.js',
+  'studio.min.js',
+  'review-worker.js',
+  'manifest.webmanifest',
+  'sw.template.js',
+]) {
   hash.update(readFileSync(name === 'sw.template.js' ? 'scripts/' + name : 'docs/' + name));
 }
 writeFileSync(
@@ -98,9 +176,15 @@ writeFileSync(
 );
 
 const BUDGET_BYTES = 80 * 1024;
+const workerRaw = readFileSync('docs/review-worker.js');
+const workerGz = gzipSync(workerRaw);
+console.log(
+  `docs/review-worker.js: ${(workerRaw.byteLength / 1024).toFixed(1)} KiB raw / ${(workerGz.byteLength / 1024).toFixed(1)} KiB gzipped`,
+);
 for (const [file, result] of [
   ['dist/embed.min.js', embedBuild],
   ['docs/app.min.js', appBuild],
+  ['docs/studio.min.js', studioBuild],
 ]) {
   const raw = readFileSync(file);
   const gz = gzipSync(raw);

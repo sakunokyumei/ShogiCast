@@ -1,11 +1,166 @@
-# 変更履歴
+# Changelog
 
-## 1.0.0
+All notable changes to **ShogiCast** are documented in this file.
 
-- 棋譜の主手順をローカルで解析し、二人の実況、候補手、形勢グラフ、深読み、見どころ再生を提供します。
-- 次の一手カードの埋め込み（`<shogi-cast>`）、URL・復元用PNG・短い動画の出力に対応しています。
-- 全手の実況台本をブラウザからUTF-8のテキストで保存可能にしました。
-- 複数棋譜を処理する `shogi-cast` CLI と、解析・見どころ抽出・台本作成の公開APIを追加しました。
-- 盤面での矢印キー移動、駒と移動候補の読み上げ用説明、動きの軽減に対応しました。
-- 端末の音声と別途導入するローカル音声（Supertonic 3 / VOICEVOX）に対応しています。
-- 配布ファイルの検査、チェックサム生成、パッケージの利用テスト、CI、サイズバジェット分析、Biome Linter を整備しました。
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+- 対局中は字幕を標準で盤の横（狭い画面では直下）に表示。AIの応手で自分の指し手の読み上げが中断される問題と、仮の手の評価が表示される問題を修正。
+- 対局設定とカード編集を必要なときに開けるようにし、短い棋譜の静かな初手を勝負所から除外。
+
+- 駒の履歴と過去の着手を参照する実況、参加型の見どころ再生、分岐対局、AI比較、棋風集計、新聞・映像出力と創作TVを追加。
+
+### Added
+
+- 一局解説では、候補手を盤面で検証し、受けの意味や駒の取り合い、角道など、確認できた理由を実況や外部実況モデルに伝えます。
+
+### Changed
+
+- 実況の口調をスタイルごとに変え、落ち着いた局面で評価値の変化を伝える掛け合いを加えました。
+
+## [1.3.1] - 2026-12-17
+
+### Added
+
+- 一局解説と対局中の実況に、実際の攻守の入れ替わりや、直前の読み筋との違いを拾う掛け合いを追加しました。
+
+### Fixed
+
+- 対局と一局解説では、表示領域の高さに合わせて盤と両方の駒台を収めます。
+
+## [1.3.0] - 2026-12-17
+
+### Added
+
+- 一局解説で、実際の手順から戦法や囲いを判定し、開き王手・両取り・応手候補の狙いを盤面に沿って説明します。
+- 中継テンポでは、棋譜の消費時間に合わせて着手を再生します。時間が記録されていない手は局面に応じた間で進みます。
+- 対局中の実況を字幕または音声で利用できます。次の着手があれば、その手の解説に切り替わります。
+
+### Changed
+
+- 一局解説を再生、実況設定、局面解析、棋譜の操作に整理し、次の着手までの残り時間を表示します。全手解説と見どころ再生も利用できます。
+- 任意のローカル実況モデルに、棋譜の個人情報を除いた盤面の事実と直近の指し手を渡します。
+
+## [1.2.1] - 2026-12-17
+
+### Changed
+- **非エンジニア向けローカル接続の導線改善（`src/app.ts` / `src/model-settings.ts` / `docs/index.html`）**：
+  - `ShogiCast-Runner` 等から `?model-server=...` 付きで開いた際に、対象サーバーの思考／解説モデルを自動選択してわかりやすい完了トースト通知を表示するように変更（通常の `localStorage` 自動再接続時は静かなまま維持）。
+  - モデル接続ダイアログの文言を専門用語なしの 2 ステップ案内に刷新し、`ShogiCast-Runner` のリリースリンクを追記。
+
+## [1.2.0] - 2026-12-17
+
+### Added
+- **平手初期局面スタート＆普通に対局できる「対局モード」（`src/play-state.ts` / `src/play.ts` / `src/element.ts`）**：
+  - 共有カード URL（`#c=` / `?c=`）以外の通常起動時は、練習問題の固定局面ではなく **平手の初期局面** からそのまま指せるように変更。
+  - ヘッダー下に **「対局する / 棋譜を解説 / 練習問題・カード」** の 3 モード切替タブを追加（`docs/index.html`・`src/app.ts`）。
+  - AI 対局（強さ 4 段階・先後選択）・接続中のローカル思考モデル（`shogicast/v1`）との対局・2 人交互の自由対局、待った・反転・投了・USI コピー・詰み／千日手（同一局面4回）判定を実装。
+  - **「この対局を感想戦（一局解説）する」** ボタンから、今指した対局を 1 クリックでそのまま一局解説（形勢グラフ・AI 実況・ハイライト・カード切り出し）へ移行可能に。
+- **テスト・SDK**：
+  - 純粋対局状態マシン `src/play-state.ts` を `src/index.ts` から公開し、ユニットテスト `tests/play.test.ts` および `scripts/browser-test.mjs` / `scripts/model-browser-test.mjs` への実機テストを追加。
+
+### Changed
+- `startWorker()` を共有ヘルパー `src/worker-loader.ts` へ抽出し、一局解説と対局 AI で共通利用するよう整理（`docs/app.min.js`: 71.3 KiB / `dist/embed.min.js`: 63.8 KiB gzipped）。
+
+## [1.1.0] - 2026-12-17
+
+### Added
+- **ShogiCast Model Protocol v1（`shogicast/v1` / [docs/PROTOCOL.md](./docs/PROTOCOL.md)）**：
+  - UI（ShogiCast）とモデル実行側（別リポジトリの思考エンジン・ローカル LLM 解説・ローカル TTS 音声）を Ollama / LM Studio のように HTTP で分離接続できる標準プロトコルとクライアント（`src/model-protocol.ts`・`src/model-client.ts`）を追加。
+  - 最小出力（`{ score, best, pv }`）から `tsshogi` を使って日本語棋譜表記（`bestText`・`bestReply`・`reply`・`candidateText`・`actualText`）や詰みフラグを自動補完する `normalizeEngineResult` / `normalizeDeepResult`、および NDJSON / SSE / JSON の深読みストリーミングと `AbortController` 中断に対応。
+- **ローカルモデル接続 UI・UX（`docs/index.html` / `src/model-settings.ts` / `src/review.ts` / `src/voice-settings.ts` / `src/audio.ts`）**：
+  - ヘッダーの「ローカルモデル」ダイアログ（Enter 接続、接続履歴プリセット最大 5 件、未提供カテゴリの無効化明示、ダイアログ内音声試聴、「実況の声」との相互遷移・選択同期、環境別のエラー案内、`?model-server=` 接続パラメータ）を追加。
+  - 一局解説（`#review`）内にクリック即切替のモデルバー（`#review-model-bar`）と外部解説生成ステータスバッジ（`#review-caption-status`）を追加し、ローカル思考・解説モデルを切り替えながら即座に評価・掛け合いを更新可能に。
+- **リファレンスモデルハブ＆ランチャー（`scripts/model-server.mjs` / `ModelServer.cmd`）**：
+  - `npm run model:server` および Windows 用ワンクリック起動スクリプト `ModelServer.cmd`（`dist/embed.min.js` 不在時は `docs/embed.min.js` へ自動フォールバックしビルド不要で起動）を追加。`--ollama-model` で Ollama 解説連携、`--natural` で Supertonic 3 音声合成を提供。
+- **テスト・CI（`tests/model-protocol.test.ts` / `scripts/model-browser-test.mjs`）**：
+  - プロトコル契約・Host/Origin/CORS/PNA 検証・履歴管理のユニット/結合テストと、複数ローカルサーバー連携・UI 操作・モバイル表示を含む Chrome 実機 E2E テスト `npm run test:model-browser` を追加し GitHub Actions へ組み込み。
+
+### Changed
+- **Web Worker 静的分離によるバンドル容量改善（`scripts/build.mjs` / `src/review.ts` / `src/moves.ts` / `scripts/sw.template.js`）**：
+  - Web/PWA 版は解析ワーカーを `docs/review-worker.js`（13.9 KiB gzipped）へ分離して Service Worker キャッシュに乗せつつ、単体 HTML `shogi-cast.html` は `window.__SC_WORKER__` インライン埋め込みで従来どおりオフライン単体動作を維持（`docs/app.min.js` 68.9 KiB / `dist/embed.min.js` 63.2 KiB gzipped）。
+  - `src/sanitizer.ts` の lint warning 1 件を解消し、`biome check` の警告 0 を達成。
+
+### Security
+- ループバック限定（`http://127.0.0.1` / `localhost` / `[::1]`、認証情報なし）接続の強制、`Host` ヘッダー厳格検証、許可 `Origin` リスト + CORS / Private Network Access（`Access-Control-Allow-Private-Network: true`、`Origin: null` 既定拒否）、64 KiB リクエスト上限、`Ollama` 接続先のループバック検証を実装し [SECURITY.md](./SECURITY.md) を更新。
+
+## [1.0.2] - 2026-12-16
+
+### Fixed
+- **将棋かな変換の抜け漏れ修正（`src/pronunciation.ts`）**：`銀左成` などの方向修飾語に続く単独 `成`（`なり`）が未変換のまま残る不具合を修正。
+- **音声読み上げの接続耐性・初期取得安定化（`src/audio.ts`）**：
+  - ローカル音声（Supertonic 3 / VOICEVOX）の合成・デコード失敗時に `AbortSignal` 対応の 150ms 待機を挟んで 1 回自動リトライ（再生停止タイマーと非干渉）するよう改善。
+  - OS 内蔵音声の初回ロード時に `voiceschanged` を最大 400ms 待機し、無音・話者揺らぎを防止。
+- **NaturalVoice（Supertonic 3）の品質安定化（`scripts/natural/engine.mjs`）**：FNV-1a + Mulberry32 による決定論的乱数生成（`Math.log(0)` ガード付き）へ移行し、同一台詞・話者での声質・滑舌のばらつきを解消。
+
+### Changed
+- **将棋解説用語・抑揚整形の拡充（`src/pronunciation.ts` / `src/voicevox.ts` / `src/audio.ts`）**：
+  - `角交換`・`王手飛車`・`持ち駒`・`金矢倉`・`舟囲い`・`端歩`・`詰み筋`・`〇筋`・文脈付き駒名かな変換を追加。
+  - 共通抑揚整形 `smoothSpokenProsody` を導入し、座標・`どう`・駒名間のぶつ切り読点を結合して OS 音声・Kokoro・VOICEVOX へ適用（`N手目` 最適化は `voicevox.ts` / `scripts/natural/engine.mjs` 側へ分離し、`speechText` の表記互換性を維持）。
+- **ビルドサイズ最適化（`src/pronunciation.ts` / `scripts/build.mjs` / `src/review.ts`）**：辞書・正規表現のテーブル圧縮に加え、esbuild の `charset: 'utf8'` 出力と `COMPONENT_STYLES` CSS ミニファイを導入（`dist/embed.min.js`: 168.0 KiB raw / **59.9 KiB gzipped**、`docs/app.min.js`: 226.1 KiB raw / **79.6 KiB gzipped**）。
+
+### Tests
+- `tests/pronunciation.test.ts` を追加（`成` 変換・将棋用語・`〇筋`・`smoothSpokenProsody`・`voiceText` を検証、全 7 ファイル 39 テスト通過）。
+
+## [1.0.1] - 2026-12-16
+
+### Performance
+- **探索バッファのモジュール再利用化＆世代管理置換表（`src/deep-search.ts`）**
+  - `deepSearch()` 呼び出しごとの約 2.5 MB の TypedArray 確保・ゼロ初期化を廃止し、モジュールスコープで再利用するように変更。
+  - 置換表クリアを `searchGen` カウンタのインクリメント（255 回に 1 回のみ `ttFlag.fill(0)`）へ置き換え、短時間連続解析の起動オーバーヘッドを解消。
+- **先後分離・10 KB 履歴テーブル＆512 スロット Countermove（`src/search-board.ts` / `src/deep-search.ts`）**
+  - `SearchBoard.pieceType(m)` を追加し、`history` を 512 KB `Int32Array` から先後別 `[side][pieceType][to]` の 10 KB `Int16Array`（メモリ 98% 削減・駒打ち衝突解消）、`counterMove` を手番別 512 スロットへ整理。
+- **実測ベンチマーク・サイズ**
+  - 短時間連続探索（40 ms × 20 局面合計）：探索ノード数 **192,554 → 259,748（+34.9%）**、平均到達深さ **4.75 → 4.95 手**。
+  - v1.0.0 との 10 番勝負（100 ms/手・先後入替）：**6 勝 3 敗 1 分**（反則 0）。
+  - Chrome 実機 E2E 深読み：0.98 秒で **深さ 10 手・795,403 局面**到達。
+  - バンドルサイズ（gzip 上限 80.0 KiB）：`dist/embed.min.js` **60.4 KiB** / `docs/app.min.js` **79.7 KiB**。
+
+### Tests
+- `tests/deep.test.ts` に連続 `deepSearch()` 呼び出し間の置換表世代分離テストを追加。
+
+## [1.0.0] - 2026-12-16
+
+### Added
+- **一局まるごと将棋解説＆二人のAI実況スタジオ**
+  - KIF / KI2 / CSA / JKF / USI / SFEN 棋譜（UTF-8 / Shift_JIS 自動判別、最大 8 MiB）の読み込みと全手解説生成に対応。
+  - 大盤解説・控室検討・熱血実況・将棋教室の 4 スタイル、3 種類の口調（笑いあり・辛口・落ち着き）による掛け合い字幕・音声再生、形勢推移グラフ、見どころ再生、全手実況台本（UTF-8 TXT）保存を実装。
+- **次の一手カード Web Component・SDK・CLI・オフライン配布**
+  - `<shogi-cast>` Web Component（`sc-move` / `sc-persona` / `sc-open-creator` / `sc-error` イベント、`--sc-*` CSS 変数）、ESM SDK（`shogi-cast` / `shogi-cast/embed`）、バッチ解析 CLI `shogi-cast` を提供。
+  - ゼロバックエンドで動作する PWA 静的サイト（`docs/` + Service Worker）、オフライン単体 HTML（`shogi-cast.html`）、決定論的ソース ZIP（`shogi-cast-source.zip`）および `SHA256SUMS` を整備。
+- **共有・メディア書き出し**
+  - サーバーログへ局面を残さない `#c=` フラグメント URL 圧縮共有（`?c=` フォールバック対応）。
+  - 1080×1080 盤面画像にトークンを埋め込む Cartridge PNG（`shogi-cast` `tEXt` チャンク書き込み／旧 `shogi-next-move` チャンク読み込み互換）。
+  - Canvas + MediaRecorder + Web Audio 駒音によるクライアント完結の 4 秒ティーザー動画書き出し。
+- **音声エンジン連携**
+  - OS 内蔵 TTS、Web Audio 手続き的駒音、オンデマンドローカル音声（Windows 用 `NaturalVoice.cmd` / `npm run studio:natural` による Supertonic 3 ONNX、`VOICEVOX.cmd` / `npm run studio:voicevox` による VOICEVOX 接続、実験機能 Kokoro-82M）に対応。
+- **アクセシビリティ＆多言語**
+  - キーボード盤面操作（`Tab` / 矢印キー / `Enter`・`Space`）、動きの軽減、英語カード表示切替・駒補助表記（`intl-pieces`）、英語ドキュメント [README.en.md](./README.en.md) を整備。
+- **開発・品質保証基盤**
+  - Vitest 単体テスト（35 テスト）、Playwright Chrome E2E（盤面・深読み・PNG 復元・動画・オフライン SW）、npm 消費者 `NodeNext` / CLI テスト、Biome Linter/Formatter、80 KiB gzip バジェット自動検査（`npm run size` 内訳分析付き）、GitHub Actions CI / Pages デプロイ / タグ連動リリース自動化を構築。
+
+### Performance
+- **深読み探索エンジン（`src/search-board.ts` / `src/deep-search.ts`）を刷新**
+  - 64-bit（32bit×2）Zobrist ハッシュの `make`/`undo` O(1) 差分更新と 131,072 エントリ固定長 TypedArray 置換表（詰み距離 ply 正規化＋世代・深さ優先置換）を導入。
+  - 事前確保バッファによるゼロアロケーション指し手生成、Triangular PV テーブル、遅延選択ソートにより探索中のヒープ確保を排除。
+  - PVS、Null Move Pruning（NMP）、Reverse Futility Pruning（RFP）、Futility Pruning、静止探索 Delta Pruning、Mate Distance Pruning、IIR、LMR、王手延長、2 スロットキラー手・Countermove・History Malus、本譜手 Aspiration Window を導入。
+  - 数式展開 Piece-Square Table の O(1) 差分更新、持ち駒柔軟性ボーナス、玉周辺 5×5 リング走査による安全度・寄せ評価を追加。
+- **実測ベンチマーク**
+  - 固定深さ 5（5 局面合計）：15,808 ms（2,314,020 ノード）→ **1,301 ms（426,884 ノード）**（約 12.1 倍高速化・ノード 81.6% 削減、5 手詰め局面は 945 ms → 4 ms）。
+  - 固定 300 ms 予算（5 局面平均到達深さ）：3.40 手 → **8.20 手**。
+  - 旧版との 6 番勝負（80 ms/手・先後入替）：**新エンジン 6 勝 0 敗 0 分**（反則 0）。
+  - Chrome 実機 E2E 深読み：0.57 秒で **深さ 9 手・404,150 局面**到達（従来は 0.45 秒で深さ 6 手・64,231 局面）。
+  - バンドルサイズ（gzip 上限 80.0 KiB）：`dist/embed.min.js` **60.4 KiB** / `docs/app.min.js` **79.6 KiB**。
+
+### Security & Privacy
+- 棋譜解析時の Privacy-by-Design 匿名化を徹底（対局者名・棋戦名・日時・場所・コメントをパース時に即時破棄）。
+- ローカル TTS サーバーの `127.0.0.1` 限定・Host/Origin 厳密検証・入力サイズ/同時実行制限、Supertonic 3 のコミットハッシュ固定＋SHA-256 検証、Kokoro-82M の Hugging Face リビジョン固定を実装。`npm audit --audit-level=high` 脆弱性 0 件。
+
+### Fixed
+- RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
+- Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
+
+[1.0.2]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/sakunokyumei/ShogiCast/releases/tag/v1.0.0

@@ -5,6 +5,7 @@ export function setupVoices(
   audio: ShogiBroadcastAudio,
   pause: () => void,
   notify: (msg: string) => void,
+  hooks?: { openModels?: () => void; onVoiceOverride?: () => void },
 ) {
   const el = <T extends HTMLElement = HTMLElement>(id: string) =>
     document.getElementById('voice-' + id) as T;
@@ -39,26 +40,34 @@ export function setupVoices(
   function refresh() {
     const active = audio.tier === 'voicevox';
     const ai = audio.tier === 'natural';
+    const localModel = audio.tier === 'local-model';
     natural.hidden = !studio || ai;
-    el('settings').textContent = ai
-      ? '実況の声 · Supertonic 3'
-      : active
-        ? '実況の声 · VOICEVOX'
-        : audio.tier === 'kokoro-ai'
-          ? '実況の声 · Kokoro'
-          : '実況の声';
+    el('settings').textContent = localModel
+      ? '実況の声 · ローカル'
+      : ai
+        ? '実況の声 · Supertonic 3'
+        : active
+          ? '実況の声 · VOICEVOX'
+          : audio.tier === 'kokoro-ai'
+            ? '実況の声 · Kokoro'
+            : '実況の声';
     el('roles').hidden = credit.hidden = !audio.localStudio;
-    left.parentElement!.hidden = right.parentElement!.hidden = ai;
-    if (ai)
+    left.parentElement!.hidden = right.parentElement!.hidden = ai || localModel;
+    if (localModel) {
+      credit.textContent = el('cast').textContent = audio.externalTtsLabel || 'ローカルモデル音声';
+    } else if (ai) {
       credit.textContent = el('cast').textContent =
         'AI合成音声 · Supertonic 3　解説 M2 ／ 聞き手 F1';
-    status.textContent = ai
-      ? 'このPCで音声を合成します。台詞は外部に送信しません。'
-      : active
-        ? '接続済み。変更はすぐに反映されます。'
-        : audio.tier === 'kokoro-ai'
-          ? 'Kokoroを使用中です。'
-          : '端末の日本語音声を使用します。';
+    }
+    status.textContent = localModel
+      ? 'ローカルモデルサーバーで音声を合成します。'
+      : ai
+        ? 'このPCで音声を合成します。台詞は外部に送信しません。'
+        : active
+          ? '接続済み。変更はすぐに反映されます。'
+          : audio.tier === 'kokoro-ai'
+            ? 'Kokoroを使用中です。'
+            : '端末の日本語音声を使用します。';
     if (audio.tier !== 'kokoro-ai') {
       extra.setAttribute('aria-pressed', 'false');
       extra.textContent = 'Kokoro-82M';
@@ -68,6 +77,7 @@ export function setupVoices(
     stopPreview();
     const pair = { commentator: Number(left.value), listener: Number(right.value) };
     audio.useVoicevox(pair);
+    hooks?.onVoiceOverride?.();
     const credits = [left, right].map((s) => 'VOICEVOX:' + s.selectedOptions[0].dataset.name);
     credit.textContent = el('cast').textContent =
       '解説　' + credits[0] + '　／　聞き手　' + credits[1];
@@ -124,6 +134,7 @@ export function setupVoices(
   natural.onclick = () => {
     stopPreview();
     audio.useNatural();
+    hooks?.onVoiceOverride?.();
     refresh();
   };
   if (studio) {
@@ -137,10 +148,18 @@ export function setupVoices(
     dialog.showModal();
   };
   el('close').onclick = () => dialog.close();
+  dialog.onclick = (e) => {
+    if (e.target === dialog) dialog.close();
+  };
   dialog.onclose = stopPreview;
+  el('open-models').onclick = () => {
+    dialog.close();
+    hooks?.openModels?.();
+  };
   el('os').onclick = () => {
     stopPreview();
     audio.useOsNeuralVoice();
+    hooks?.onVoiceOverride?.();
     refresh();
   };
   extra.addEventListener('click', stopPreview);

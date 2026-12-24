@@ -1,43 +1,24 @@
 import {
   Color,
   detectRecordFormat,
-  handPieceTypes,
   importCSA,
   importJKFString,
   importKI2,
   importKIF,
   isKnownSpecialMove,
-  isPromotable,
   Move,
-  MoveType,
-  movableDirections,
   PieceType,
   Position,
   RecordFormatType,
-  resolveMoveType,
   reverseColor,
   Record as ShogiRecord,
   Square,
 } from 'tsshogi';
+import { listLegalMoves, PIECE_VALUE } from './moves';
 import type { HighlightCandidate, SanitizedGameTimeline } from './types';
 
+export { listLegalMoves, PIECE_VALUE };
 export const MAX_GAME_BYTES = 8 * 1024 * 1024;
-export const PIECE_VALUE: Record<PieceType, number> = {
-  [PieceType.PAWN]: 100,
-  [PieceType.LANCE]: 320,
-  [PieceType.KNIGHT]: 360,
-  [PieceType.SILVER]: 500,
-  [PieceType.GOLD]: 560,
-  [PieceType.BISHOP]: 820,
-  [PieceType.ROOK]: 980,
-  [PieceType.KING]: 15000,
-  [PieceType.PROM_PAWN]: 540,
-  [PieceType.PROM_LANCE]: 530,
-  [PieceType.PROM_KNIGHT]: 540,
-  [PieceType.PROM_SILVER]: 550,
-  [PieceType.HORSE]: 1120,
-  [PieceType.DRAGON]: 1300,
-};
 
 /**
  * Decodes binary file buffers automatically supporting both UTF-8 and Shift_JIS (.kif files).
@@ -51,13 +32,11 @@ export function decodeRecordBuffer(buffer: ArrayBuffer | Uint8Array): string {
   }
 }
 
-function parseToRecord(rawText: string): ShogiRecord {
-  const trimmed = rawText.trim();
+function parseToRecord(trimmed: string, format: RecordFormatType): ShogiRecord {
   if (!trimmed) {
     throw new Error('棋譜テキストが空です。 / Record text is empty.');
   }
 
-  const format = detectRecordFormat(trimmed);
   let result: ShogiRecord | Error;
 
   switch (format) {
@@ -106,51 +85,40 @@ function parseToRecord(rawText: string): ShogiRecord {
   return result;
 }
 
-function kingDistance(a: Square, b: Square): number {
-  return Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
+// tsshogi returns zero for both omitted times and explicit zero-second moves.
+function recordedZeroTimes(text: string, format: RecordFormatType): Set<number> {
+  const plies = new Set<number>();
+  if (format === RecordFormatType.KIF) {
+    const main = text.split(/^\s*変化[：:]/m, 1)[0];
+    for (const match of main.matchAll(/^[ \t　]*(\d+)[ \t　]+[^\r\n]*\( *0+:0+\/[0-9: ]*\)/gm))
+      plies.add(Number(match[1]));
+  } else if (format === RecordFormatType.CSA) {
+    let ply = 0;
+    for (const line of text.split(/\r?\n/)) {
+      if (/^[/'%]/.test(line)) {
+        if (!line.startsWith("'")) break;
+        continue;
+      }
+      for (const field of line.split(',')) {
+        if (/^[+-]\d{4}[A-Z]{2}/.test(field)) ply++;
+        else if (/^T0+(?:\.0+)?$/.test(field)) plies.add(ply);
+      }
+    }
+  } else if (format === RecordFormatType.JKF) {
+    const { moves } = JSON.parse(text) as {
+      moves?: Array<{ move?: unknown; time?: { now?: unknown } }>;
+    };
+    moves
+      ?.filter((entry) => entry.move)
+      .forEach((entry, i) => {
+        if (entry.time?.now) plies.add(i + 1);
+      });
+  }
+  return plies;
 }
 
-/**
- * Enumerates legal candidate moves for a position (fast tactical scan for smartphones).
- */
-export function listLegalMoves(pos: Position): Move[] {
-  const moves: Move[] = [];
-  const side = pos.color;
-
-  // Board piece moves
-  for (const from of pos.board.listNonEmptySquares()) {
-    const piece = pos.board.at(from);
-    if (!piece || piece.color !== side) continue;
-    for (const dir of movableDirections(piece)) {
-      const slide = resolveMoveType(piece, dir) === MoveType.LONG;
-      for (let to = from.neighbor(dir); to.valid; to = to.neighbor(dir)) {
-        const target = pos.board.at(to);
-        if (target?.color === side || target?.type === PieceType.KING) break;
-        const base = pos.createMove(from, to)!;
-        if (isPromotable(piece.type)) {
-          const prom = base.withPromote();
-          if (pos.isValidMove(prom)) moves.push(prom);
-        }
-        if (pos.isValidMove(base)) moves.push(base);
-        if (!slide || target) break;
-      }
-    }
-  }
-
-  // Hand drops (limit pawn drops to non-occupied files quickly via isValidMove)
-  const hand = pos.hand(side);
-  for (const pt of handPieceTypes) {
-    if (hand.count(pt) <= 0) continue;
-    for (const to of Square.all) {
-      if (pos.board.at(to)) continue;
-      const drop = pos.createMove(pt, to);
-      if (drop && pos.isValidMove(drop)) {
-        moves.push(drop);
-      }
-    }
-  }
-
-  return moves;
+function kingDistance(a: Square, b: Square): number {
+  return Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
 }
 
 function scoreMoveTactically(pos: Position, move: Move): number {
@@ -245,8 +213,10 @@ export function parseAndSanitizeGame(
     MAX_GAME_BYTES
   )
     throw Error('棋譜は8 MiB以下にしてください。');
-  const text = typeof input === 'string' ? input : decodeRecordBuffer(input);
-  const rawRecord = parseToRecord(text);
+  const text = (typeof input === 'string' ? input : decodeRecordBuffer(input)).trim();
+  const format = detectRecordFormat(text);
+  const rawRecord = parseToRecord(text, format);
+  const zeroTimes = recordedZeroTimes(text, format);
 
   // Extract ONLY bare board SFENs and USI moves; metadata & comments are never copied.
   const initialSfen = rawRecord.initialPosition.sfen;
@@ -282,6 +252,11 @@ export function parseAndSanitizeGame(
   for (let i = 0; i <= totalPlies; i++) {
     const sfen = replay.sfen;
     const lastMoveUsi = i > 0 ? usiHistory[i - 1] : undefined;
+    const elapsed = Math.round(moveNodes[i - 1]?.elapsedMs);
+    const lastMoveElapsedMs =
+      Number.isSafeInteger(elapsed) && (elapsed > 0 || (elapsed === 0 && zeroTimes.has(i)))
+        ? elapsed
+        : undefined;
     const nextActualMovesUsi = usiHistory.slice(i, i + 3);
     const isCheck = replay.checked;
 
@@ -289,6 +264,7 @@ export function parseAndSanitizeGame(
       ply: i,
       sfen,
       lastMoveUsi,
+      ...(lastMoveElapsedMs === undefined ? {} : { lastMoveElapsedMs }),
       nextActualMovesUsi,
       isCheck,
     });
@@ -300,8 +276,8 @@ export function parseAndSanitizeGame(
         const minPly = totalPlies >= 24 ? 14 : 0;
         if (i >= minPly) {
           let drama = 0;
-          let reasonJa = '中盤の分岐点';
-          let reasonEn = 'Key tactical turning point';
+          let reasonJa = '注目の一手';
+          let reasonEn = 'Move to watch';
 
           const enemyKing = replay.board.findKing(reverseColor(replay.color));
           const isDrop = !(actualMove.from instanceof Square);
@@ -319,6 +295,10 @@ export function parseAndSanitizeGame(
           if (actualMove.capturedPieceType) {
             const capVal = PIECE_VALUE[actualMove.capturedPieceType];
             drama += capVal * 0.65;
+            if (!replay.checked) {
+              reasonJa = '駒の取り合い';
+              reasonEn = 'Capture';
+            }
             if (capVal >= 800) {
               reasonJa = '大駒がぶつかる激戦局面';
               reasonEn = 'Major piece clash';
@@ -352,12 +332,7 @@ export function parseAndSanitizeGame(
             }
             if (i + 1 < totalPlies) {
               const replyMove = afterPos.createMoveByUSI(usiHistory[i + 1]);
-              if (
-                replyMove &&
-                replyMove.capturedPieceType &&
-                replyMove.to.equals(actualMove.to) &&
-                isMajor
-              ) {
+              if (replyMove?.capturedPieceType && replyMove.to.equals(actualMove.to) && isMajor) {
                 drama += 550;
                 reasonJa = '大駒切りの強手・最大の山場';
                 reasonEn = 'Brilliant major piece sacrifice';
@@ -391,7 +366,7 @@ export function parseAndSanitizeGame(
   rawCandidates.sort((a, b) => b.score - a.score);
   const highlights: HighlightCandidate[] = [];
   for (const cand of rawCandidates) {
-    if (highlights.length >= 3) break;
+    if (highlights.length >= 3 || !cand.score) break;
     if (highlights.some((h) => Math.abs(h.ply - cand.ply) < 6)) continue;
     const pos = Position.newBySFEN(cand.sfen);
     cand.alt = pos ? suggestAlternativeLine(pos, cand.actual[0]) : [];

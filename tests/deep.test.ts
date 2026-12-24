@@ -7,7 +7,10 @@ import { ILLEGAL, SearchBoard, usi } from '../src/search-board';
 
 function verifyMoves(pos: Position) {
   const b = new SearchBoard(pos),
-    initial = b.key();
+    initial = b.key(),
+    initialLo = b.hashLo,
+    initialHi = b.hashHi,
+    initialEval = b.baseEval;
   const legal = listLegalMoves(pos)
     .map((m) => m.usi)
     .sort();
@@ -19,12 +22,19 @@ function verifyMoves(pos: Position) {
       actual.push(usi(m));
       const ref = pos.createMoveByUSI(usi(m))!;
       if (!ref || !pos.doMove(ref)) throw new Error(pos.sfen + ' ' + usi(m));
-      expect(b.key()).toBe(new SearchBoard(pos).key());
+      const fresh = new SearchBoard(pos);
+      expect(b.key()).toBe(fresh.key());
+      expect(b.hashLo).toBe(fresh.hashLo);
+      expect(b.hashHi).toBe(fresh.hashHi);
+      expect(b.baseEval).toBe(fresh.baseEval);
       expect(b.inCheck()).toBe(pos.checked);
       pos.undoMove(ref);
       b.undo(m, cap);
     }
     expect(b.key()).toBe(initial);
+    expect(b.hashLo).toBe(initialLo);
+    expect(b.hashHi).toBe(initialHi);
+    expect(b.baseEval).toBe(initialEval);
   }
   expect(actual.sort()).toEqual(legal);
 }
@@ -91,4 +101,19 @@ describe('deep search', () => {
       expect(listLegalMoves(pos)).toHaveLength(0);
     }
   }, 15000);
+  it('detects forced mate against the side to move despite pruning', () => {
+    const sfen = '4k4/9/9/9/9/9/4P4/2s6/K8 b 2g 1';
+    const res = deepSearch(sfen, '5g5f', 3000, undefined, 4)!;
+    expect(res.actualMateDistance).toBe(-4);
+  });
+  it('isolates transposition table across consecutive deepSearch calls', () => {
+    const mateRes = deepSearch('4k4/9/4G4/9/9/9/9/9/4K4 b G 1', 'G*5b', 1000, undefined, 4)!;
+    expect(mateRes.mate).toBe(true);
+    const startRes = deepSearch(new Position().sfen, '7g7f', 1000, undefined, 4)!;
+    expect(startRes.depth).toBe(4);
+    expect(startRes.mate).toBe(false);
+    const mirrorMate = deepSearch('4k4/9/9/9/9/9/4g4/9/4K4 w g 1', 'G*5h', 1000, undefined, 4)!;
+    expect(mirrorMate.mate).toBe(true);
+    expect(mirrorMate.score).toBe(-mateRes.score);
+  });
 });
