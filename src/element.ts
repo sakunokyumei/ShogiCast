@@ -559,6 +559,7 @@ export class ShogiCastElement extends BaseHTMLElement {
   #mounted = false;
   #review = false;
   #playInteractive = false;
+  #waitingCell: string | null = null;
   #reviewFlip = false;
 
   get #interactive(): boolean {
@@ -710,6 +711,7 @@ export class ShogiCastElement extends BaseHTMLElement {
 
   #resetToStart(autoSpeak = false): void {
     this.#review = false;
+    this.#waitingCell = null;
     this.#playInteractive = false;
     this.#clearTimers();
     this.#audio.stopSpeech();
@@ -1023,7 +1025,13 @@ export class ShogiCastElement extends BaseHTMLElement {
     const bottomColor = flip ? Color.WHITE : Color.BLACK;
 
     const focus = this.#shadow.activeElement;
-    const previousCell = focus?.classList.contains('sq') ? focus.getAttribute('aria-label') : null;
+    // Retain the keyboard square through the temporary read-only board during an AI move.
+    const previousCell = focus?.classList.contains('sq')
+      ? focus.getAttribute('aria-label')
+      : this.#review && document.activeElement === document.body
+        ? this.#waitingCell
+        : null;
+    this.#waitingCell = this.#review && !this.#playInteractive ? previousCell : null;
     root.replaceChildren();
 
     // 1. TV Broadcast Header
@@ -1120,6 +1128,13 @@ export class ShogiCastElement extends BaseHTMLElement {
         if (event.altKey || event.ctrlKey || event.metaKey) return;
         const cell = (event.target as HTMLElement).closest('button');
         if (!cell) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          this.#selectedFrom = null;
+          this.#legalTargets.clear();
+          this.#render();
+          return;
+        }
         const index = Array.prototype.indexOf.call(grid.children, cell);
         const delta: Record<string, number> = {
           ArrowUp: -9,
@@ -1186,8 +1201,12 @@ export class ShogiCastElement extends BaseHTMLElement {
             : lang === 'ja'
               ? '後手'
               : 'White';
-        cell.setAttribute(
-          'aria-description',
+        const accessible = document.createElement('span');
+        accessible.id = 'square-' + sq.usi;
+        accessible.hidden = true;
+        accessible.textContent =
+          cell.getAttribute('aria-label') +
+          ' ' +
           [
             piece
               ? owner + ' ' + (lang === 'ja' ? PIECE_KANJI_TV[piece.type] : piece.type)
@@ -1199,8 +1218,10 @@ export class ShogiCastElement extends BaseHTMLElement {
             cell.dataset.legal && (lang === 'ja' ? '移動可能' : 'Legal target'),
           ]
             .filter(Boolean)
-            .join(' '),
-        );
+            .join(' ');
+        cell.append(accessible);
+        cell.setAttribute('aria-labelledby', accessible.id);
+        if (interactive) cell.setAttribute('aria-pressed', String(!!cell.dataset.selected));
         if (!interactive) {
           cell.tabIndex = -1;
           cell.style.cursor = 'default';
@@ -1256,8 +1277,7 @@ export class ShogiCastElement extends BaseHTMLElement {
       outBadge.className = 'outcome-banner';
       outBadge.setAttribute('data-kind', this.#solvedOutcome);
       if (this.#solvedOutcome === 'actual') {
-        outBadge.textContent =
-          lang === 'en' ? '★ Actual Game Continuation' : '★ 実戦の手（本譜の進行）';
+        outBadge.textContent = lang === 'en' ? '★ Card continuation' : '★ カードの本譜';
       } else if (this.#solvedOutcome === 'alt') {
         outBadge.textContent =
           lang === 'en' ? '◆ Featured Study Continuation' : '◆ 注目の検討手（別案ルート）';
@@ -1340,7 +1360,7 @@ export class ShogiCastElement extends BaseHTMLElement {
         const showActual = document.createElement('button');
         showActual.type = 'button';
         showActual.className = 'ctrl-btn';
-        showActual.textContent = lang === 'en' ? '▶ Actual Move' : '▶ 実戦の手';
+        showActual.textContent = lang === 'en' ? '▶ Main line' : '▶ 本譜の手';
         showActual.addEventListener('click', () => this.#playSolutionLine('actual'));
         rightBtns.appendChild(showActual);
       }
@@ -1356,7 +1376,7 @@ export class ShogiCastElement extends BaseHTMLElement {
       const hintBtn = document.createElement('button');
       hintBtn.type = 'button';
       hintBtn.className = 'ctrl-btn';
-      hintBtn.textContent = lang === 'en' ? '▶ Reveal Actual' : '▶ 実戦の進行を見る';
+      hintBtn.textContent = lang === 'en' ? '▶ Reveal line' : '▶ 本譜の進行を見る';
       hintBtn.addEventListener('click', () => this.#playSolutionLine('actual'));
       rightBtns.appendChild(hintBtn);
     }

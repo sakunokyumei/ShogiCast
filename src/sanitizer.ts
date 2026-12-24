@@ -215,7 +215,45 @@ export function parseAndSanitizeGame(
     throw Error('棋譜は8 MiB以下にしてください。');
   const text = (typeof input === 'string' ? input : decodeRecordBuffer(input)).trim();
   const format = detectRecordFormat(text);
-  const rawRecord = parseToRecord(text, format);
+  // tsshogi accepts a valid prefix of USI and represents unknown KIF lines as
+  // special moves. Reject incomplete input before the editor replaces its draft.
+  const tokens = format === RecordFormatType.USI ? text.split(/\s+/) : [];
+  const movesIndex = tokens.indexOf('moves');
+  if (movesIndex >= 0) {
+    const moves = tokens.slice(movesIndex + 1);
+    for (const [i, m] of moves.entries()) {
+      if (i === moves.length - 1 && /^(resign|rep_draw|draw|timeout|break|win)$/.test(m)) break;
+      if (!/^(?:[1-9][a-i][1-9][a-i]\+?|[PLNSGBR]\*[1-9][a-i])$/.test(m))
+        throw Object.assign(
+          Error('USIの' + (i + 1) + '手目を読み取れません。入力を確認してください。'),
+          {
+            plies: i,
+            prefix: tokens.slice(0, movesIndex + 1 + i).join(' '),
+          },
+        );
+    }
+  }
+  const rawRecord = parseToRecord(tokens.length ? tokens.join(' ') : text, format);
+  if (format === RecordFormatType.KIF) {
+    const main = text.split(/^\s*変化[：:]/m, 1)[0];
+    const rows = [...main.matchAll(/^[ \t　]*(\d+)[ \t　]+([^\r\n]+)/gm)];
+    const nodes = rawRecord.moves.slice(1);
+    for (const [i, row] of rows.entries()) {
+      const move = nodes[i]?.move;
+      if (
+        !move ||
+        (!(move instanceof Move) && (!isKnownSpecialMove(move) || i + 1 < rows.length))
+      ) {
+        const line = main.slice(0, row.index).split('\n').length;
+        throw Object.assign(
+          Error(
+            'KIFの' + line + '行目（' + row[1] + '手目）を読み取れません。入力を確認してください。',
+          ),
+          { plies: i, prefix: main.slice(0, row.index) },
+        );
+      }
+    }
+  }
   const zeroTimes = recordedZeroTimes(text, format);
 
   // Extract ONLY bare board SFENs and USI moves; metadata & comments are never copied.
@@ -334,8 +372,19 @@ export function parseAndSanitizeGame(
               const replyMove = afterPos.createMoveByUSI(usiHistory[i + 1]);
               if (replyMove?.capturedPieceType && replyMove.to.equals(actualMove.to) && isMajor) {
                 drama += 550;
-                reasonJa = '大駒切りの強手・最大の山場';
-                reasonEn = 'Brilliant major piece sacrifice';
+                const captured = actualMove.capturedPieceType;
+                const bishop =
+                  actualMove.pieceType === PieceType.BISHOP ||
+                  actualMove.pieceType === PieceType.HORSE;
+                const exchange = bishop
+                  ? captured === PieceType.BISHOP || captured === PieceType.HORSE
+                  : captured === PieceType.ROOK || captured === PieceType.DRAGON;
+                reasonJa = exchange ? (bishop ? '角交換' : '飛車交換') : '大駒を渡す手順';
+                reasonEn = exchange
+                  ? bishop
+                    ? 'Bishop exchange'
+                    : 'Rook exchange'
+                  : 'Major piece captured';
               }
             }
           }
@@ -376,6 +425,9 @@ export function parseAndSanitizeGame(
 
   return {
     ending,
+    ...(!totalPlies && /(?:^|\s)[bw]\s+\S+\s+\d+$/.test(text)
+      ? { startPly: Number(text.split(/\s+/).at(-1)) }
+      : {}),
     initialSfen,
     totalPlies,
     positions,

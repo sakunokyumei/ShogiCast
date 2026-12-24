@@ -175,6 +175,12 @@ console.log(transcript(frames, scores, 'tv', 'live'));
 解析は同期処理です。長い棋譜をWebアプリで扱う場合は Worker で実行してください。ハイライトの手数は1始まり、配列は0始まりです。追加音声とWeb画面はソースZIPに含まれる起動用スクリプトと docs から利用します。
 
 
+## 対局と共有のデータ管理
+
+「対局設定」で一時保存をオンにすると、進行中の指し手と設定をこのタブの sessionStorage に保存します。再読み込み後に復元できます。オフにするか保存分を削除すると消えます。解説を離れると通常解析と深読みが止まります。接続先やエンジンを変えると全手を再解析します。
+
+ローカルで作ったカードを別の端末へ渡すには、復元用PNGを使えます。出題用PNGも答えを復元できるので、答えを非公開にする用途には向きません。公開版へのリンクにはカードの局面・手順・メモが含まれます。
+
 ## Web版を開発・配信する
 
 Node.js 22.12以降とnpmを使用します。
@@ -186,10 +192,14 @@ npm run lint
 npm test
 npm run size
 npm run test:browser
+npm run test:model-browser
+npm run test:regression
 npm run serve
 ```
 
 VOICEVOXを起動してから `node scripts/voice-test.mjs` を実行すると、実エンジン接続、試聴、話者変更、連続再生、切断時の復帰をテストできます。
+
+`npm run release:local` は依存関係とテストを確認し、単体HTML、ソースZIP、SHA256SUMS、ビルド情報を `releases/v<版>-<ZIPのSHA256先頭12桁>/` にまとめます。配布時は同じフォルダーのファイルを使ってください。
 
 ブラウザテストにはインストール済みのChromeが必要です。Edgeを使う場合は環境変数 BROWSER_CHANNEL を msedge にします。テスト結果の画像は test-results に保存されます。
 ローカル確認は [127.0.0.1:4173](http://127.0.0.1:4173/) を開きます。終了は Ctrl+C です。

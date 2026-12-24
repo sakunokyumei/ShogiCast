@@ -96,7 +96,7 @@ async function recordTeaser(
         lang,
         overridePos: pos,
         highlightSq: elapsed >= 650 ? hlSq : null,
-        subtitleOverride: promptSubtitle.slice(0, 42),
+        subtitleOverride: promptSubtitle,
         progressRatio: ratio,
       });
 

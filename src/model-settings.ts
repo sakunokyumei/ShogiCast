@@ -193,6 +193,7 @@ export function setupModels(
         hooks.notify(`「${name}」に接続しました！このまま対局・解説できます。`);
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       render();
       const msg = formatConnectError(err);
       statusEl.textContent = msg;

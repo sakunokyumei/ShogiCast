@@ -241,7 +241,7 @@ export function studioDialogue(
       const lead = frame.defense
         ? '王手をしのいで、今度はこちらが王手です！'
         : frame.responses === 1
-          ? '受けが一つしかありません！'
+          ? '王手です。受けは一つです！'
           : again
             ? 'さらに追います！'
             : 'ここで王手です！';
@@ -524,6 +524,14 @@ export function studioDialogue(
   }
   if (a && a.loss >= 300 && a.reply && a.best !== frame.usi) {
     const alternative = bestMoveRationale(frame, a)?.text;
+    const mover = frame.move.startsWith('☗') ? '先手' : '後手';
+    const responder = mover === '先手' ? '後手' : '先手';
+    const prior = scores[i - 2];
+    if (prior && prior.best === a.best && prior.loss >= 300)
+      return [
+        host(intro + mover + 'にはまだ' + a.bestText + 'の筋が残っていますね。'),
+        pro('前回から変わったのは、' + last.move + 'が入ったことです。' + frame.explanation),
+      ];
     if (prev && prev.loss >= 300 && !mating(prev)) {
       if (prev.replyUsi === a.best)
         return [
@@ -567,11 +575,11 @@ export function studioDialogue(
         ? '控室ではどんな順を読んでいますか？'
         : hot
           ? 'ここで踏み込みました！　どうですか？'
-          : '先生ならどう指しました？';
+          : '本譜に対する' + responder + 'の応手は何が気になりますか？';
     return [
       host(intro + q),
       pro(consequence ?? '私が気になるのは、本譜に' + a.reply + 'と来る順です。', 'quiet', 210),
-      host('では、代わりに何を？'),
+      host('では、' + mover + 'の代案は？'),
       pro(
         alternative ??
           a.bestText +

@@ -14,7 +14,7 @@ import {
   undoPlayMoves,
 } from './play-state';
 import { toSpokenShogiJapanese } from './pronunciation';
-import { parseAndSanitizeGame } from './sanitizer';
+
 import { studioDialogue } from './studio-dialogue';
 import type { DialogueLine, SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
@@ -105,8 +105,9 @@ export function createPlay(
     const aiBusy = isAiTurn();
     const plies = state.movesUsi.length;
 
-    undoBtn.disabled = !plies;
-    resignBtn.disabled = state.status !== 'playing';
+    undoBtn.disabled =
+      !plies || (!pvp && humanSide() === Color.WHITE && plies === 1 && state.status === 'playing');
+    resignBtn.disabled = !plies || state.status !== 'playing';
     reviewBtn.disabled = !plies;
     copyUsiBtn.disabled = !plies;
 
@@ -149,7 +150,90 @@ export function createPlay(
     }
   }
 
+  const remember = byId<HTMLInputElement>('remember');
+  const resume = byId('resume');
+  const saveKey = 'shogicast.play.v1';
+  let pendingResume = false;
+  try {
+    pendingResume = !!sessionStorage.getItem(saveKey);
+    remember.checked = pendingResume;
+    resume.hidden = !pendingResume;
+  } catch {
+    remember.disabled = true;
+  }
+  function discard() {
+    pendingResume = false;
+    resume.hidden = true;
+    try {
+      sessionStorage.removeItem(saveKey);
+    } catch {
+      hooks.notify('このタブの保存領域にアクセスできません。');
+    }
+  }
+  function persist() {
+    if (!remember.checked || pendingResume) return;
+    if (!state.movesUsi.length || state.status !== 'playing') {
+      discard();
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        saveKey,
+        JSON.stringify({
+          moves: state.movesUsi,
+          side: sideSel.value,
+          opponent: opponentMode(),
+          level: levelSel.value,
+          flip,
+        }),
+      );
+    } catch {
+      remember.checked = false;
+      discard();
+      hooks.notify('一時保存できません。棋譜をコピーしてください。');
+    }
+  }
+  remember.onchange = () => {
+    if (remember.checked) persist();
+    else discard();
+  };
+  byId('discard').onclick = () => {
+    remember.checked = false;
+    discard();
+  };
+  byId('restore').onclick = () => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(saveKey) ?? 'null');
+      if (!Array.isArray(saved?.moves) || !saved.moves.length) throw Error();
+      let next = createPlayState();
+      for (const usi of saved.moves) next = applyPlayMove(next, usi);
+      if (next.status !== 'playing') throw Error();
+      stopAi();
+      stopCommentary();
+      state = next;
+      sideSel.value = previousSide = saved.side;
+      opponentSel.value = saved.opponent;
+      levelSel.value = saved.level;
+      flip = !!saved.flip;
+      resume.hidden = true;
+      pendingResume = false;
+      rewindCommentary();
+      renderAll();
+      renderCommentary();
+      if (isAiTurn()) void requestAiMove();
+    } catch {
+      discard();
+      hooks.notify('対局を復元できませんでした。');
+    }
+  };
+  window.addEventListener('beforeunload', (event) => {
+    if (!remember.checked && state.movesUsi.length && state.status === 'playing') {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
   function renderAll() {
+    persist();
     renderBoard();
     renderControls();
   }
@@ -242,7 +326,7 @@ export function createPlay(
   }
 
   function rewindCommentary() {
-    const timeline = parseAndSanitizeGame(toUsiRecord(state));
+    const timeline = window.storyStudio.parse(toUsiRecord(state));
     describeMove = createMoveDescriber(timeline.initialSfen);
     frames = timeline.positions
       .slice(0, -1)
@@ -358,6 +442,7 @@ export function createPlay(
 
   function startNewGame(syncFlip = false) {
     stopAi();
+    if (pendingResume) discard();
     state = createPlayState();
     byId<HTMLDetailsElement>('settings').open = true;
     describeMove = createMoveDescriber(state.sfen);
@@ -374,6 +459,11 @@ export function createPlay(
 
   player.addEventListener('sc-play-move', (e) => {
     if (!active || state.status !== 'playing' || isAiTurn()) return;
+    if (pendingResume && !allowRestart()) {
+      renderBoard();
+      return;
+    }
+    if (pendingResume) discard();
     const usi = (e as CustomEvent<{ usi: string }>).detail?.usi;
     if (!usi) return;
     try {
@@ -387,7 +477,19 @@ export function createPlay(
     if (isAiTurn()) void requestAiMove();
   });
 
-  newBtn.onclick = () => startNewGame(true);
+  const allowRestart = () =>
+    pendingResume
+      ? confirm('保存された対局を削除して新しく始めますか？')
+      : state.status !== 'playing' ||
+        !state.movesUsi.length ||
+        confirm(
+          '現在の対局を終了し、' +
+            (opponentMode() === 'pvp' ? '2人対局' : humanSide() === Color.WHITE ? '後手' : '先手') +
+            'で新しく始めますか？ 現在の手順は消えます。',
+        );
+  newBtn.onclick = () => {
+    if (allowRestart()) startNewGame(true);
+  };
 
   undoBtn.onclick = () => {
     if (!state.movesUsi.length) return;
@@ -412,6 +514,7 @@ export function createPlay(
 
   flipBtn.onclick = () => {
     flip = !flip;
+    persist();
     renderBoard();
   };
 
@@ -437,18 +540,11 @@ export function createPlay(
   reviewBtn.onclick = () => {
     if (!state.movesUsi.length) return;
     stopAi();
-    const timeline = parseAndSanitizeGame(toUsiRecord(state));
-    if (state.status === 'resigned' && state.winner) {
-      timeline.ending =
-        state.winner === Color.WHITE
-          ? '先手の投了で、後手の勝ちです。'
-          : '後手の投了で、先手の勝ちです。';
-    } else if (state.status === 'checkmate' && state.winner) {
-      timeline.ending =
-        state.winner === Color.BLACK ? '詰みで先手の勝ちです。' : '詰みで後手の勝ちです。';
-    } else if (state.status === 'repetition') {
-      timeline.ending = '千日手（同一局面4回）です。';
-    }
+    const timeline = window.storyStudio.parse(toUsiRecord(state));
+    if (state.status === 'resigned') {
+      timeline.ending = '投了';
+      timeline.winner = state.winner;
+    } else if (state.status === 'repetition') timeline.ending = '千日手';
     hooks.onReviewGame(timeline);
   };
 
@@ -469,8 +565,19 @@ export function createPlay(
     stopCommentary();
     renderCommentary();
   };
-  sideSel.onchange = () => startNewGame(true);
-  levelSel.onchange = () => renderControls();
+  let previousSide = sideSel.value;
+  sideSel.onchange = () => {
+    if (!allowRestart()) {
+      sideSel.value = previousSide;
+      return;
+    }
+    previousSide = sideSel.value;
+    startNewGame(true);
+  };
+  levelSel.onchange = () => {
+    persist();
+    renderControls();
+  };
 
   return {
     activate() {
@@ -487,7 +594,11 @@ export function createPlay(
     },
     syncModels() {
       if (!active) return;
-      renderControls();
+      stopAi();
+      stopCommentary();
+      lastEngineNote = '';
+      renderAll();
+      if (isAiTurn()) void requestAiMove();
     },
     isActive() {
       return active;

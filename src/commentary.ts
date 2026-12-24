@@ -207,7 +207,7 @@ export function composePromptDialogue(card: NextMoveCard, lang: Language = 'ja')
         {
           role: 'commentator',
           speakerLabel: meta.commentatorEn,
-          text: `Attack or consolidate? Try moving a piece directly on the board to see how the game unfolded.`,
+          text: `Attack or consolidate? Try moving a piece directly on the board to explore this position.`,
         },
       ],
       study: [
@@ -261,7 +261,7 @@ export function composePromptDialogue(card: NextMoveCard, lang: Language = 'ja')
       {
         role: 'commentator',
         speakerLabel: meta.commentatorJa,
-        text: `ええ、実戦でも非常に悩ましい分岐点です。テレビの前の皆さんならどう指されますか？盤上の駒を動かしてみてください。`,
+        text: `ええ、ここは手の広い局面です。テレビの前の皆さんならどう指されますか？盤上の駒を動かしてみてください。`,
       },
     ],
     study: [
@@ -341,13 +341,13 @@ export function composeResultDialogue(
       lines.push({
         role: 'listener',
         speakerLabel: meta.listenerEn,
-        text: `${actualTraits.formatted}! That matches the actual move played in the game!`,
+        text: `${actualTraits.formatted}! That matches the main line on this card!`,
       });
       const cont = actualTraits.replyFormatted
-        ? ` Play continued ${actualTraits.replyFormatted}${actualTraits.followFormatted ? ` ${actualTraits.followFormatted}` : ''}.`
+        ? ` The line continues with ${actualTraits.replyFormatted}${actualTraits.followFormatted ? ` ${actualTraits.followFormatted}` : ''}.`
         : '';
       const altHint = altTraits
-        ? ` Meanwhile, ${altTraits.formatted} was also a sharp alternative.`
+        ? ` Meanwhile, ${altTraits.formatted} is the alternative on this card.`
         : '';
       lines.push({
         role: 'commentator',
@@ -360,12 +360,12 @@ export function composeResultDialogue(
       lines.push({
         role: 'listener',
         speakerLabel: meta.listenerEn,
-        text: `Sharp eye! You found the featured study move ${altTraits.formatted}!`,
+        text: `Sharp eye! You found the alternative on this card, ${altTraits.formatted}!`,
       });
       lines.push({
         role: 'commentator',
         speakerLabel: meta.commentatorEn,
-        text: `In the actual game ${actualTraits.formatted} was played, whereas ${altTraits.formatted}${altTraits.replyFormatted ? ` (followed by ${altTraits.replyFormatted})` : ''} changes the flow completely.${card.note ? ' ' + card.note : ''}`,
+        text: `The main line starts with ${actualTraits.formatted}, whereas ${altTraits.formatted}${altTraits.replyFormatted ? ` (followed by ${altTraits.replyFormatted})` : ''} changes the flow completely.${card.note ? ' ' + card.note : ''}`,
       });
     } else {
       lines.push({
@@ -376,7 +376,7 @@ export function composeResultDialogue(
       lines.push({
         role: 'commentator',
         speakerLabel: meta.commentatorEn,
-        text: `In the real game, ${actualTraits.formatted} was chosen${altTraits ? `, while ${altTraits.formatted} was the main alternative` : ''}. Tap Reset to compare their continuations!`,
+        text: `This card uses ${actualTraits.formatted}${altTraits ? `, while ${altTraits.formatted} is the alternative` : ''}. Tap Reset to compare their continuations!`,
       });
     }
     return { outcome, replayUsi, lines: finalizeLines(lines, 'en') };
@@ -384,23 +384,21 @@ export function composeResultDialogue(
 
   // Japanese Broadcast Dialogue Generation across 4 Personas
   const linesJa: DialogueLine[] = [];
-  const noteSentence = card.note ? `対局者メモでは「${card.note}」とのことです。` : '';
+  const noteSentence = card.note ? `カードのメモでは「${card.note}」とのことです。` : '';
 
   if (outcome === 'actual') {
     const flavor = describeTacticalFlavorJa(actualTraits);
     const replySeq = actualTraits.replyFormatted
-      ? `実戦はこのあと${actualTraits.replyFormatted}${actualTraits.followFormatted ? `、さらに${actualTraits.followFormatted}` : ''}と進みました。`
+      ? `カードの手順はこのあと${actualTraits.replyFormatted}${actualTraits.followFormatted ? `、さらに${actualTraits.followFormatted}` : ''}と進みました。`
       : '';
-    const altCompare = altTraits
-      ? `なお別案としては${altTraits.formatted}も有力視された局面です。`
-      : '';
+    const altCompare = altTraits ? `このカードの別案は${altTraits.formatted}です。` : '';
 
     switch (card.persona) {
       case 'study':
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `${actualTraits.formatted}！これぞ実戦で指された本譜の一手ですね。`,
+          text: `${actualTraits.formatted}！カードの本譜と同じですね。`,
         });
         linesJa.push({
           role: 'commentator',
@@ -412,7 +410,7 @@ export function composeResultDialogue(
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `出たーっ、${actualTraits.formatted}！実戦とまったく同じ決断です！`,
+          text: `出たーっ、${actualTraits.formatted}！本譜と一致しました！`,
         });
         linesJa.push({
           role: 'commentator',
@@ -424,7 +422,7 @@ export function composeResultDialogue(
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `${actualTraits.formatted}ですね！実際の対局でもこの手が指されたんですか？`,
+          text: `${actualTraits.formatted}ですね！カードの正解もこの手ですか？`,
         });
         linesJa.push({
           role: 'commentator',
@@ -436,7 +434,7 @@ export function composeResultDialogue(
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `あっ、${actualTraits.formatted}と指されました。まさに実戦で選ばれた一手ですね。`,
+          text: `あっ、${actualTraits.formatted}と指されました。このカードの本譜と同じですね。`,
         });
         linesJa.push({
           role: 'commentator',
@@ -456,48 +454,48 @@ export function composeResultDialogue(
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `お見事、控室の本命候補だった${altTraits.formatted}を引き当てました！`,
+          text: `カードの別案、${altTraits.formatted}を引き当てました！`,
         });
         linesJa.push({
           role: 'commentator',
           speakerLabel: meta.commentatorJa,
-          text: `実戦は${actualTraits.formatted}でしたが、こちらの${altTraits.formatted}は${flavor}で非常に筋が良い。${replySeq}${noteSentence}`,
+          text: `カードの正解は${actualTraits.formatted}でしたが、こちらの${altTraits.formatted}は${flavor}です。${replySeq}${noteSentence}`,
         });
         break;
       case 'hot':
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `鋭いっ！検討陣が唸った注目の別案、${altTraits.formatted}です！`,
+          text: `こちらはカードの別案、${altTraits.formatted}です！`,
         });
         linesJa.push({
           role: 'commentator',
           speakerLabel: meta.commentatorJa,
-          text: `実戦の${actualTraits.formatted}とは違うルートを切り開く、${flavor}！${replySeq}${noteSentence}`,
+          text: `本譜の${actualTraits.formatted}とは違うルートを切り開く、${flavor}！${replySeq}${noteSentence}`,
         });
         break;
       case 'class':
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `すごい！検討で注目されていた${altTraits.formatted}を見つけましたね！`,
+          text: `別案の${altTraits.formatted}を見つけましたね！`,
         });
         linesJa.push({
           role: 'commentator',
           speakerLabel: meta.commentatorJa,
-          text: `よく見えましたね！${flavor}です。実戦では${actualTraits.formatted}と指されましたが、見比べるととても勉強になりますよ。${noteSentence}`,
+          text: `よく見えましたね！${flavor}です。カードの正解は${actualTraits.formatted}です。見比べるととても勉強になりますよ。${noteSentence}`,
         });
         break;
       default:
         linesJa.push({
           role: 'listener',
           speakerLabel: meta.listenerJa,
-          text: `なるほど、${altTraits.formatted}ですか！大盤解説でも有力な別案に挙がった一手ですね。`,
+          text: `なるほど、${altTraits.formatted}ですか！このカードにある別案ですね。`,
         });
         linesJa.push({
           role: 'commentator',
           speakerLabel: meta.commentatorJa,
-          text: `ええ、${flavor}で素晴らしい着眼点です。実戦では${actualTraits.formatted}と指されましたが、${replySeq}${noteSentence}`,
+          text: `ええ、${flavor}ですね。カードの正解は${actualTraits.formatted}です。${replySeq}${noteSentence}`,
         });
         break;
     }
@@ -512,7 +510,7 @@ export function composeResultDialogue(
     linesJa.push({
       role: 'commentator',
       speakerLabel: meta.commentatorJa,
-      text: `なるほど、${flavor}で一局の将棋ですね。ちなみに本譜の実戦手は${actualTraits.formatted}${altHint}でした。「局面を戻す」から実戦の進行もぜひ見比べてみてください。`,
+      text: `なるほど、${flavor}で一局の将棋ですね。ちなみにカードの正解は${actualTraits.formatted}${altHint}でした。「局面を戻す」からカードの進行もぜひ見比べてみてください。`,
     });
   }
 

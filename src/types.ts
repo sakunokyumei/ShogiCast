@@ -53,6 +53,8 @@ export interface HighlightCandidate {
 
 export interface SanitizedGameTimeline {
   ending?: string;
+  startPly?: number;
+  winner?: 'black' | 'white';
   initialSfen: string;
   totalPlies: number;
   positions: Array<{

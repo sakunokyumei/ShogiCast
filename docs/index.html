@@ -409,8 +409,10 @@
       body:is([data-mode="play"], .reviewing) .mode-tabs { margin-bottom:4px; }
       body:is([data-mode="play"], .reviewing) .mode-tab { padding-block:3px; }
       body:is([data-mode="play"], .reviewing) #main-card-player {
-        --sc-hand-height: 28px;
-        --sc-hand-margin: 3px 0;
+        --sc-hand-height: 24px;
+        --sc-hand-margin: 1px 0;
+        --sc-shell-padding: 4px;
+        --sc-hand-padding: 2px 6px;
         --sc-board-padding: 4px 10px 3px 6px;
       }
     }
@@ -460,6 +462,75 @@
     #story-status {font-variant-numeric:tabular-nums}
     @media(max-height:750px){#story header {padding:7px 12px} #story header small {display:none} #story h2 {font-size:1rem}}
     @media(max-width:520px){#story nav {padding:8px} #story nav button {padding:6px;font-size:.81rem} #story-content {padding:14px}}
+    body[data-mode="review"]:not(.reviewing) :is(.viewer,#edit-details,.share-grid,#preview-btn){display:none}
+    body[data-mode="review"]:not(.reviewing) main{display:block;max-width:740px}
+    #import-error,.link-notice {background:var(--page-bg);border-left:4px solid #c07a23;padding:10px 12px;font-size:.86rem;overflow-wrap:anywhere}
+    .share-grid button:disabled {opacity:.5;cursor:default}
+    .chart-nav{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.8rem}
+    .chart-nav label{margin:0}
+    #story-content .answer{width:100%;padding:8px 12px;background:var(--page-bg);border-radius:8px;white-space:pre-line}
+    #story-content .answer:focus{outline:2px solid var(--page-accent)}
+    #story-content details{width:100%}
+    #story-content select{max-width:100%}
+    details canvas{width:100%;height:auto;display:block;margin-top:8px}
+    #story-content .files{width:100%;overflow-wrap:anywhere}
+    #story-content .files button{padding:3px 8px;margin:3px}
+    #story-content button:disabled{opacity:.45;cursor:default}
+    @media (max-width:899px){
+      .review .review-playback{display:contents}
+      .review>.review-head{order:-7}
+      .review-playback .transport{order:-6}
+      #review-caption-status{order:-5}
+      #review-caption{order:-4}
+      #review-seek{order:-3}
+      .review-time-row{order:-2}
+      #review-theme{order:-1}
+      .review .review-playback .transport{grid-template-columns:1fr 1fr 1.8fr 1fr 1fr;gap:4px}
+      .review-playback .transport button{font-size:.79rem}
+      .review{padding:8px;gap:6px}
+      #review-caption{padding:8px 10px;line-height:1.5;font-size:.86rem;max-height:96px;overflow:auto}
+      #review-caption+.review-performance{order:-1}
+      .play-panel{padding:10px;gap:7px}
+      .play-status-box{order:-4;padding:6px 10px}
+      .play-panel>.play-actions{order:-3}
+      #play-moves+.play-actions{order:1}
+      .play-panel>.review-head{order:0}
+      #play-settings{order:2}
+      #play-resume{order:-5}
+      body[data-mode="play"] main{gap:5px}
+    }
+    @media(max-width:899px) and (min-width:640px) and (max-height:500px){
+      body:is([data-mode="play"], .reviewing) main{grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:10px;padding-inline:8px}
+      body:is([data-mode="play"], .reviewing) .viewer{position:sticky;top:4px}
+      body:is([data-mode="play"], .reviewing) .topbar{justify-content:flex-end;width:49%;margin-left:auto;margin-right:0;padding:2px 6px;height:36px}
+      body:is([data-mode="play"], .reviewing) .brand{display:none}
+      body:is([data-mode="play"], .reviewing) .mode-tabs{margin:-36px 0 4px;width:51%;height:36px;gap:4px;padding:2px 6px}
+      body:is([data-mode="play"], .reviewing) .mode-tab{font-size:.8rem;padding:4px 7px}
+      body:is([data-mode="play"], .reviewing) .top-actions{gap:4px}
+      body:is([data-mode="play"], .reviewing) .top-actions .pill-btn{padding:4px 5px;font-size:.72rem}
+    }
+    @media(max-height:600px) and (max-width:520px){
+      body[data-mode="play"] #play-eval{order:1}
+      body[data-mode="play"] .play-status-box{padding:2px 6px}
+      body[data-mode="play"] #main-card-player{--sc-hand-height:26px;--sc-hand-margin:2px 0;--sc-shell-padding:4px;--sc-board-padding:4px 8px 4px 4px}
+    }
+    @media(max-width:520px){
+      .mode-tabs .mode-tab{padding:6px 8px;font-size:.78rem}
+      body[data-mode="play"] .brand span:not(.brand-tag){display:none}
+      body[data-mode="play"] .top-actions{gap:3px}
+      body[data-mode="play"] .top-actions .pill-btn{padding:5px;font-size:.7rem}
+      body[data-mode="play"] .play-actions button{padding:5px 10px}
+      body[data-mode="play"] .topbar{gap:4px;padding:4px 10px}
+      body[data-mode="play"] .mode-tabs{gap:4px;padding-inline:8px;margin-bottom:4px}
+      .play-status-box{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
+      #play-status{font-size:.83rem}
+      #play-eval{font-size:.72rem}
+      #story:has(shogi-cast) header{padding:6px 12px}
+      #story:has(shogi-cast) header small{display:none}
+      #story-content:has(shogi-cast){padding:8px;gap:5px}
+      #story-content:has(shogi-cast) h3{font-size:.96rem}
+      #story-content shogi-cast{flex-basis:min(100%,44dvh);--sc-hand-height:26px;--sc-hand-margin:2px 0;--sc-shell-padding:4px;--sc-board-padding:4px 8px 4px 4px}
+    }
   </style>
 </head>
 <body data-mode="play">
@@ -472,7 +543,7 @@
       <button type="button" id="toggle-intl-btn" class="pill-btn" aria-pressed="false" title="海外ユーザー向け駒移動ガイド">♟️ 駒補助表記</button>
       <button type="button" id="model-settings" class="pill-btn" aria-pressed="false">ローカルモデル</button>
       <button type="button" id="voice-settings" class="pill-btn">実況の声</button>
-      <button type="button" id="toggle-lang-btn" class="pill-btn">🌐 English</button>
+      <button type="button" id="toggle-lang-btn" class="pill-btn">カードを英語表示</button>
     </div>
   </header>
   <p id="voice-credit" hidden></p>
@@ -553,12 +624,13 @@
         <h2 class="section-title" style="margin:0;">対局する（平手）</h2>
         <button type="button" class="action-btn" id="play-new">新しく対局</button>
       </div>
+      <div class="play-actions" id="play-resume" hidden><button class="action-btn primary" id="play-restore">前回の対局を再開</button><button class="pill-btn" id="play-discard">保存を削除</button></div>
       <div class="play-status-box">
         <span id="play-status" role="status" aria-live="polite">0手完了 · あなたの番（▲先手）</span>
         <small id="play-eval">対戦相手: 内蔵AI</small>
       </div>
       <div class="play-actions">
-        <button type="button" class="action-btn" id="play-undo" disabled>待った</button>
+        <button type="button" class="action-btn" id="play-undo" disabled title="自分が指した手まで戻します。先後の変更は対局設定から行えます。">待った</button>
         <button type="button" class="action-btn" id="play-flip">盤面を反転</button>
         <button type="button" class="action-btn" id="play-resign">投了</button>
       </div>
@@ -577,6 +649,7 @@
       </div>
       <details class="workspace-details" id="play-settings" open>
         <summary>対局設定</summary>
+        <label><input type="checkbox" id="play-remember"> このタブで対局を一時保存（オフで削除・タブを閉じるまで）</label>
         <div class="play-controls">
           <label>対戦<select id="play-opponent" aria-label="対戦方式">
             <option value="ai" selected>AIと対局</option>
@@ -604,16 +677,17 @@
       </div>
       <div class="review-playback" role="group" aria-label="再生">
         <div class="transport">
-          <button class="action-btn" id="review-start" aria-label="開始局面へ">初期</button>
-          <button class="action-btn" id="review-prev" aria-label="前の手">前へ</button>
+          <button class="action-btn" id="review-start" aria-label="初期局面へ">初期</button>
+          <button class="action-btn" id="review-prev" aria-label="前へ（1手戻す）">前へ</button>
           <button class="action-btn primary" id="review-play">▶ 再生</button>
-          <button class="action-btn" id="review-next" aria-label="次の手">次へ</button>
+          <button class="action-btn" id="review-next" aria-label="次へ（1手進む）">次へ</button>
           <button class="action-btn" id="review-end" aria-label="最終局面へ">最終</button>
         </div>
         <input id="review-seek" type="range" min="0" value="0" aria-label="解説する手数">
         <div class="review-time-row">
           <small id="review-move-time" hidden></small>
           <small id="review-clock" hidden></small>
+          <button class="pill-btn" id="review-skip" hidden>待ち時間を飛ばす</button>
         </div>
         <div class="review-settings">
           <label class="replay-mode">再生方法<select aria-label="実況の進行" id="review-pacing" aria-describedby="review-pacing-hint">
@@ -628,6 +702,7 @@
       <div id="review-caption" class="commentary-caption" aria-live="polite"></div>
       <div class="review-performance">
         <button class="pill-btn" id="review-studio" hidden>一局を深掘り</button>
+        <button class="pill-btn" id="review-exit">この手をカードにする</button>
         <button class="pill-btn" id="review-listen">この手だけ聴く</button>
         <button class="pill-btn" id="review-digest">▶ 見どころ再生</button>
         <button class="pill-btn" id="review-key">次の見どころへ</button>
@@ -649,6 +724,7 @@
           <label><span id="review-speed-label">記録のない手の速さ</span><select aria-labelledby="review-speed-label" id="review-speed">
             <option value="1">標準</option><option value="2">速め</option><option value="5">早送り</option>
           </select></label>
+          <label>記録時間の上限<select id="review-cap"><option value="0">記録どおり</option><option value="3000">3秒</option><option value="10000">10秒</option><option value="30000">30秒</option></select></label>
           <label><input type="checkbox" id="review-flip">盤面を反転</label>
         </div>
       </details>
@@ -662,7 +738,8 @@
             <button type="button" id="review-open-models" class="pill-btn">ローカルモデル接続</button>
           </div>
           <div class="review-head"><strong id="review-score"></strong><small id="review-progress"></small></div>
-          <canvas id="review-chart" width="960" height="140" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
+          <canvas id="review-chart" tabindex="0" width="960" height="168" aria-label="形勢推移。上が先手優勢、下が後手優勢"></canvas>
+          <div class="chart-nav"><label><input id="review-zoom" type="checkbox"> 小差を拡大</label><span id="review-point"></span></div>
           <p id="review-best"></p>
           <button id="review-compare" class="pill-btn" hidden>AIの手順を盤上で見る</button>
           <button id="review-actual" class="pill-btn" hidden>本譜からの読み筋</button>
@@ -685,8 +762,7 @@
         <div id="review-list"></div>
       </details>
       <div class="review-performance" role="group" aria-label="書き出し">
-        <button class="pill-btn" id="review-exit">この手をカードにする</button>
-        <button class="pill-btn" id="review-save">全手の実況台本を保存（TXT）</button>
+        <button class="pill-btn" id="review-save">実況台本を保存（未表示の手は内蔵解説で補完・TXT）</button>
       </div>
     </section>
     <section class="samples-box">
@@ -706,19 +782,18 @@
       <div class="form-grid">
         <div>
           <label for="kif-input">① 棋譜テキストを貼り付け（スマホコピペ対応）</label>
-          <textarea id="kif-input" placeholder="ここに KIF / KI2 / CSA / SFEN 棋譜を貼り付けてください…"></textarea>
+          <textarea id="kif-input" placeholder="KIF・KI2・CSA・JKF・USI・SFEN を貼り付け"></textarea>
         </div>
 
         <div class="btn-row">
           <button type="button" id="parse-kif-btn" class="action-btn primary">一局まるごと解説</button>
           <label style="margin:0">創作棋譜を選ぶ<select id="practice-game" style="max-width:100%"></select></label>
           <button type="button" id="load-sample-kif-btn" class="action-btn">サンプル棋譜で試す</button>
-          <label class="action-btn" style="margin:0;">
-            📂 KIFファイル / カートリッジPNGを開く
+          <button type="button" id="open-record" class="action-btn">棋譜・復元用PNGを開く</button>
             <input type="file" id="record-file-input" accept=".kif,.kifu,.ki2,.ki2u,.csa,.jkf,.sfen,.usi,.png,text/plain,image/png" hidden>
-          </label>
         </div>
 
+        <p id="import-error" role="alert" hidden></p>
         <div id="studio-step-2" class="form-grid" hidden>
           <button type="button" class="action-btn primary" id="review-open">一局解説に戻る</button>
           <div>
@@ -736,7 +811,7 @@
           <div class="form-grid">
           <div class="two-col">
             <div>
-              <label for="actual-move-select">実戦の手（本譜）</label>
+              <label for="actual-move-select">出題する手（本譜・指定手）</label>
               <select id="actual-move-select"></select>
             </div>
             <div>
@@ -771,7 +846,11 @@
       </div>
 
       <!-- 4. Share & Export Suite -->
-      <div class="share-grid">
+      <div class="share-grid" hidden>
+        <details id="image-preview"><summary>保存するカード画像を確認</summary><canvas width="1080" height="1080" aria-label="復元用PNGのプレビュー"></canvas></details>
+        <label hidden class="link-notice">このPC専用のURLです。別の端末には復元用PNGを渡せます。<br>
+          <input type="checkbox" id="public-link"> 公開版（sakunokyumei.github.io/ShogiCast/）で開くリンクに切り替える。見出しとメモを含みます。
+        </label>
         <div class="btn-row">
           <button type="button" id="web-share-btn" class="action-btn primary">画像・URLを共有</button>
           <button type="button" id="download-png-btn" class="action-btn">復元用PNGを保存</button>

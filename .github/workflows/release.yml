@@ -37,6 +37,7 @@ jobs:
       - run: npm run check
       - run: npm run test:browser
       - run: npm run test:model-browser
+      - run: npm run test:regression
       - run: npm audit --audit-level=high
       - run: npm audit --prefix scripts/natural --audit-level=high
       - run: python scripts/release.py

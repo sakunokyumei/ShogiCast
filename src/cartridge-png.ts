@@ -156,6 +156,27 @@ const RANK_KANJI = ['一', '二', '三', '四', '五', '六', '七', '八', '九
 /**
  * Draws a broadcast-grade Shogi frame onto a 2D Canvas (shared by Cartridge PNG & Video Exporter).
  */
+// Break only at grapheme boundaries. Fit the final line using Canvas's
+// maxWidth rather than discarding the end of a heading or caption.
+export function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number, rows: number) {
+  const lines = [''];
+  const units =
+    typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter('ja').segment(text), (part) => part.segment)
+      : Array.from(text);
+  for (const char of units) {
+    const i = lines.length - 1;
+    if (
+      lines.length < rows &&
+      lines[i] &&
+      ctx.measureText(lines[i] + char).width > width &&
+      !/^[。、！？」]/.test(char)
+    )
+      lines.push(char);
+    else lines[i] += char;
+  }
+  return lines;
+}
 export function drawBroadcastBoardCanvas(
   ctx: CanvasRenderingContext2D,
   size: number,
@@ -200,7 +221,11 @@ export function drawBroadcastBoardCanvas(
   ctx.font = 'bold 34px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", sans-serif';
   const titleText =
     card.title || (lang === 'en' ? 'What is your next move?' : '次の一手・あなたならどう指す？');
-  ctx.fillText(titleText.slice(0, 20), 236, 58, 580);
+  if (ctx.measureText(titleText).width > 580) ctx.font = 'bold 26px sans-serif';
+  const heading = wrapText(ctx, titleText, 580, 2);
+  heading.forEach((line, i) =>
+    ctx.fillText(line, 236, heading.length === 1 ? 58 : 43 + i * 30, 580),
+  );
 
   // Turn Badge
   const isBlackTurn = pos.color === Color.BLACK;
@@ -410,7 +435,10 @@ export function drawBroadcastBoardCanvas(
     (lang === 'en'
       ? 'Play your move via the card link — or drop this Cartridge PNG into the app!'
       : 'リンク先で実際に駒を指して大盤解説を再生 ｜ このPNG画像自体からも局面を復元可能');
-  ctx.fillText(footerMsg, 540, 1038, 980);
+  const captions = wrapText(ctx, footerMsg, 980, 2);
+  captions.forEach((line, i) =>
+    ctx.fillText(line, 540, captions.length === 1 ? 1038 : 1025 + i * 28, 980),
+  );
 
   ctx.restore();
 }

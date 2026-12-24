@@ -1,6 +1,6 @@
 import { Position, Square } from 'tsshogi';
 import type { Frame } from './broadcast';
-import { drawBroadcastBoardCanvas, injectTokenIntoPng } from './cartridge-png';
+import { drawBroadcastBoardCanvas, injectTokenIntoPng, wrapText } from './cartridge-png';
 import { encodeCard } from './codec';
 import type { SanitizedGameTimeline as Game, NextMoveCard } from './types';
 
@@ -37,14 +37,14 @@ function band(
   ctx.font = 'bold ' + size + 'px sans-serif';
   ctx.fillText(text, 54, y, 972);
 }
-export async function paper(game: Game, ply: number, f: Frame, story: string) {
+export async function paper(game: Game, ply: number, f: Frame, story: string, puzzle = false) {
   const c = canvas(1536),
     ctx = c.getContext('2d')!;
   ctx.fillStyle = '#fff9eb';
   ctx.fillRect(0, 0, c.width, c.height);
   band(ctx, 84, '将 棋 通 信　 /　ShogiCast　 全' + game.totalPlies + '手', 46, '#ad3f22');
-  band(ctx, 188, ply + '手目　' + f.move, 78);
-  band(ctx, 265, story || f.explanation, 36);
+  band(ctx, 188, ply + '手目　' + (puzzle ? '次の一手' : f.move), 78);
+  band(ctx, 265, puzzle ? 'あなたなら、ここでどう指しますか？' : story || f.explanation, 36);
   const card = cardAt(game, ply);
   ctx.save();
   ctx.translate(0, 330);
@@ -60,7 +60,10 @@ export async function paper(game: Game, ply: number, f: Frame, story: string) {
     new Uint8Array(await (await png(c)).arrayBuffer()),
     await encodeCard(card),
   );
-  download(new Blob([new Uint8Array(data)], { type: 'image/png' }), 'shogicast-news.png');
+  download(
+    new Blob([new Uint8Array(data)], { type: 'image/png' }),
+    puzzle ? 'shogicast-puzzle.png' : 'shogicast-news.png',
+  );
 }
 export async function report(title: string, lines: string[]) {
   const c = canvas(800),
@@ -73,6 +76,56 @@ export async function report(title: string, lines: string[]) {
   download(await png(c), 'shogicast-style.png');
 }
 
+export function drawScene(
+  c: HTMLCanvasElement,
+  game: Game,
+  frames: Frame[],
+  links: string[],
+  plies: number[],
+  short: boolean,
+  i: number,
+) {
+  const ctx = c.getContext('2d')!;
+  const ply = plies[i];
+  const f = frames[ply - 1];
+  const chapter =
+    i === 0
+      ? '開幕'
+      : i === plies.length - 1
+        ? '最終局面'
+        : f.check
+          ? '王手'
+          : f.capture
+            ? '駒の攻防'
+            : '局面の進展';
+  const text = links[ply - 1] || f.explanation;
+  const title = chapter + '　' + ply + '手目 ' + f.move;
+  ctx.fillStyle = '#102939';
+  ctx.fillRect(0, 0, c.width, c.height);
+  if (short) {
+    band(ctx, 156, 'SHOGICAST    /    見どころ', 46, '#75dfce');
+    band(ctx, 294, title, 68, 'white');
+    ctx.font = 'bold 46px sans-serif';
+    wrapText(ctx, text, 972, 4).forEach((line, j) => band(ctx, 1620 + j * 70, line, 46, 'white'));
+  }
+  ctx.save();
+  ctx.translate(0, short ? 420 : 0);
+  drawBroadcastBoardCanvas(
+    ctx,
+    1080,
+    { ...cardAt(game, ply), title },
+    {
+      overridePos: Position.newBySFEN(f.sfenAfter)!,
+      highlightSq: Square.newByUSI(f.usi.slice(2, 4)),
+      subtitleOverride: short ? f.move : text,
+      progressRatio: (i + 1) / plies.length,
+    },
+  );
+  ctx.restore();
+}
+export function sceneSteps(short: boolean) {
+  return short ? 18 : 32;
+}
 export async function movie(
   game: Game,
   frames: Frame[],
@@ -100,47 +153,23 @@ export async function movie(
       failed = true;
     };
     recorder.start();
-    for (const [i, ply] of plies.entries()) {
+    for (const i of plies.keys()) {
       signal.throwIfAborted();
       if (failed) throw Error('録画に失敗しました。');
-      const f = frames[ply - 1];
-      const chapter =
-        i === 0
-          ? '開幕'
-          : i === plies.length - 1
-            ? '最終局面'
-            : f.check
-              ? '王手'
-              : f.capture
-                ? '駒の攻防'
-                : '局面の進展';
-      const text = links[ply - 1] || f.explanation;
-      const title = chapter + '　' + ply + '手目 ' + f.move;
-      ctx.fillStyle = '#102939';
-      ctx.fillRect(0, 0, c.width, c.height);
-      if (short) {
-        band(ctx, 156, 'SHOGICAST    /    見どころ', 46, '#75dfce');
-        band(ctx, 294, title, 68, 'white');
-        for (let j = 0; j < 4; j++)
-          band(ctx, 1620 + j * 70, text.slice(j * 20, j * 20 + 20), 46, 'white');
-      }
-      ctx.save();
-      ctx.translate(0, short ? 420 : 0);
-      drawBroadcastBoardCanvas(
-        ctx,
-        1080,
-        { ...cardAt(game, ply), title },
-        {
-          overridePos: Position.newBySFEN(f.sfenAfter)!,
-          highlightSq: Square.newByUSI(f.usi.slice(2, 4)),
-          subtitleOverride: short ? f.move : text.slice(0, 40),
-          progressRatio: (i + 1) / plies.length,
-        },
-      );
-      ctx.restore();
-      progress('録画中　' + (i + 1) + ' / ' + plies.length + ' 場面');
-      const steps = short ? 18 : 32;
+      drawScene(c, game, frames, links, plies, short, i);
+
+      const steps = sceneSteps(short);
       for (let step = 1; step <= steps; step++) {
+        if (step === 1 || step % 10 === 0)
+          progress(
+            '録画中　' +
+              (i + 1) +
+              ' / ' +
+              plies.length +
+              ' 場面　残り約' +
+              Math.ceil(((plies.length - i) * steps - step + 1) / 10) +
+              '秒',
+          );
         await new Promise((resolve) => setTimeout(resolve, 100));
         signal.throwIfAborted();
         ctx.fillStyle = '#75dfce';

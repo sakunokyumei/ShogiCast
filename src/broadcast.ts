@@ -309,7 +309,7 @@ export function describeGame(game: SanitizedGameTimeline): Frame[] {
         entry,
         game.positions[i + 1].sfen,
         highlights.has(i + 1),
-        i + 1 === game.totalPlies ? { reason: game.ending } : undefined,
+        i + 1 === game.totalPlies ? { reason: game.ending, winner: game.winner } : undefined,
       ),
     );
 }
@@ -340,7 +340,7 @@ export function createMoveDescriber(initialSfen: string) {
     entry: SanitizedGameTimeline['positions'][number],
     sfenAfter: string,
     highlight = false,
-    ending?: { reason?: string },
+    ending?: { reason?: string; winner?: string },
   ): Frame => {
     const i = entry.ply;
     const before = Position.newBySFEN(entry.sfen)!;
@@ -381,11 +381,17 @@ export function createMoveDescriber(initialSfen: string) {
     const end = last
       ? mate
         ? who + 'の詰み勝ちです。'
-        : ending.reason === '投了' || ending.reason === '時間切れ'
-          ? side(other) + 'の' + ending.reason + 'で、' + who + 'の勝ちです。'
-          : ending.reason
-            ? '棋譜の終局理由は「' + ending.reason + '」です。'
-            : '記録はここまでです。'
+        : ending.reason === '千日手'
+          ? '千日手です。'
+          : ending.reason === '投了' && ending.winner
+            ? ending.winner === Color.BLACK
+              ? '後手の投了で、先手の勝ちです。'
+              : '先手の投了で、後手の勝ちです。'
+            : ending.reason === '投了' || ending.reason === '時間切れ'
+              ? side(other) + 'の' + ending.reason + 'で、' + who + 'の勝ちです。'
+              : ending.reason
+                ? '棋譜の終局理由は「' + ending.reason + '」です。'
+                : '記録はここまでです。'
       : '';
     const reasons: string[] = [];
     let feature: Frame['feature'], tactic: Frame['tactic'], attacked: string | undefined;

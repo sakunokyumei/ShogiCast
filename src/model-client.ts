@@ -499,9 +499,13 @@ export class ModelHub {
     }
   }
 
+  #connecting?: AbortController;
   async connect(endpoint = this.#endpoint, selectDefaults = false): Promise<ModelsResponse> {
     const clean = validateLoopbackEndpoint(endpoint);
-    const info = await fetchModels(clean);
+    this.#connecting?.abort();
+    const controller = (this.#connecting = new AbortController());
+    const info = await fetchModels(clean, controller.signal);
+    controller.signal.throwIfAborted();
     this.#endpoint = clean;
     this.#rememberEndpoint(clean);
     this.#connected = true;
@@ -523,6 +527,7 @@ export class ModelHub {
   }
 
   disconnect() {
+    this.#connecting?.abort();
     if (!this.#connected) return;
     this.#connected = false;
     this.#serverInfo = undefined;

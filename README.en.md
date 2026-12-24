@@ -68,6 +68,8 @@ npm run model:server -- --natural                    # Add Supertonic 3 local TT
 
 On Windows, extracted ZIP releases can launch `ModelServer.cmd` directly with zero build step. Client and server both enforce strict loopback-only URLs (`127.0.0.1` / `localhost` / `[::1]`), `Host` validation, and explicit `Origin` allowlists.
 
+The optional game restore feature uses sessionStorage in the current tab. Turn it off to clear the saved game. Puzzle PNGs hide the answer visually but still embed the solution. Shared card links include moves and notes.
+
 ## Development
 
 ```sh
@@ -75,6 +77,8 @@ npm ci
 npm run check              # typecheck + lint + unit tests + build (<= 80 KiB) + npm package test
 npm run test:browser       # Playwright E2E test (Chrome / Edge)
 npm run test:model-browser # Playwright E2E test for Local Model Hub
+npm run test:regression    # exercise imports, play, media, and model changes in Chrome
+npm run release:local      # verify and package under releases/v<version>-<archive hash>/
 npm run size               # inspect bundle size breakdown
 npm run serve              # local preview at http://127.0.0.1:4173/
 ```

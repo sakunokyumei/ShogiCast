@@ -165,6 +165,6 @@ ${SAMPLE_KIF_FOR_STUDIO}
     expect(outputs.size).toBe(4);
 
     const enRes = composeResultDialogue(base, base.actual[0], 'en');
-    expect(enRes.lines[0].text).toMatch(/actual move/i);
+    expect(enRes.lines[0].text).toMatch(/main line on this card/i);
   });
 });

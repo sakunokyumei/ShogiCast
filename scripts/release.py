@@ -1,4 +1,8 @@
 """Build a source archive from an explicit manifest. No git checkout required."""
+import json
+import re
+import shutil
+import subprocess
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -9,6 +13,11 @@ HTML = ROOT / "shogi-cast.html"
 
 
 def main():
+    version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+    lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?", version) or \
+            version != lock["version"] or version != lock["packages"][""]["version"]:
+        raise ValueError("Check package version against lock file")
     manifest = ROOT / "scripts/release-files.txt"
     names = manifest.read_text(encoding="utf-8").splitlines()
     if not names or len(set(names)) != len(names):
@@ -45,6 +54,21 @@ def main():
     hashes = "".join(f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
                      for path in (ARCHIVE, HTML))
     (ROOT / "SHA256SUMS").write_bytes(hashes.encode("ascii"))
+    folder = ROOT / "releases" / f"v{version}-{hashes[:12]}"
+    folder.mkdir(parents=True, exist_ok=True)
+    for artifact in (ARCHIVE, HTML, ROOT / "SHA256SUMS"):
+        dest = folder / artifact.name
+        shutil.copyfile(artifact, dest)
+        if dest.read_bytes() != artifact.read_bytes():
+            raise ValueError(f"Copy verification failed: {dest}")
+    info = {"version": version, "baseCommit": None, "modified": None}
+    if (ROOT / ".git").exists() and shutil.which("git"):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=ROOT).strip()
+        info["baseCommit"] = git("rev-parse", "HEAD").decode("ascii")
+        info["modified"] = bool(git("status", "--porcelain"))
+    (folder / "build-info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    print(folder)
     print(hashes, end="")
 
 

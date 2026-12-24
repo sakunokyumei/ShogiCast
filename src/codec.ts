@@ -24,12 +24,23 @@ const MAX_USI_MOVES = 3;
  */
 export function sanitizePlainText(input: string | undefined, maxLen: number): string {
   if (!input) return '';
-  return input
+  const text = input
     .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+  if (text.length <= maxLen) return text;
+  const units =
+    typeof Intl.Segmenter === 'function'
+      ? new Intl.Segmenter('ja').segment(text)
+      : Array.from(text);
+  let result = '';
+  for (const unit of units) {
+    const char = typeof unit === 'string' ? unit : unit.segment;
+    if (result.length + char.length > maxLen) break;
+    result += char;
+  }
+  return result;
 }
 
 function sanitizeUsiList(moves: string[] | undefined): string[] {
@@ -141,7 +152,10 @@ export function normalizeCard(card: NextMoveCard): NextMoveCard {
   const note = sanitizePlainText(card.note, MAX_NOTE_LEN);
   const persona: PersonaId = Object.hasOwn(PERSONA_TO_CODE, card.persona) ? card.persona : 'tv';
   const ply =
-    typeof card.ply === 'number' && Number.isFinite(card.ply) && card.ply > 0 && card.ply < 1000
+    typeof card.ply === 'number' &&
+    Number.isFinite(card.ply) &&
+    card.ply > 0 &&
+    Number.isSafeInteger(card.ply)
       ? Math.floor(card.ply)
       : undefined;
 

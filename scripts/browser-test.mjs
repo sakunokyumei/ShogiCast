@@ -116,6 +116,8 @@ try {
   await page.click('#play-review');
   await page.getByText('AI解析 2 / 2', { exact: true }).waitFor();
   await page.click('#tab-card');
+  assert.equal(await page.inputValue('#actual-move-select'), '7g7f');
+  await page.locator('.sample-chip').first().click();
 
   const card = () => page.locator('#main-card-player').evaluate((el) => el.cardData);
   const ready = () =>
@@ -265,6 +267,8 @@ try {
   await page.click('#review-close');
   await page.locator('.highlight-chip').first().waitFor();
   assert.equal(await page.locator('#share-url-input').isVisible(), false);
+  assert.equal(await page.isVisible('#download-png-btn'), false);
+  await page.locator('.highlight-chip').first().click();
   await download('#download-png-btn');
   await page.fill(
     '#kif-input',

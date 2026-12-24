@@ -10,4 +10,5 @@ test-results/
 
 .studio/
 SHA256SUMS
+releases/
 __pycache__/

@@ -43,6 +43,7 @@ scripts/natural/package.json
 scripts/natural/server.mjs
 scripts/natural/setup.mjs
 scripts/package-test.mjs
+scripts/regression-test.mjs
 scripts/release-files.txt
 scripts/release.py
 scripts/serve.mjs
@@ -91,6 +92,7 @@ tests/model-protocol.test.ts
 tests/play.test.ts
 tests/programme.test.ts
 tests/pronunciation.test.ts
+tests/regression.test.ts
 tests/review.test.ts
 tests/story.test.ts
 tests/studio-dialogue.test.ts

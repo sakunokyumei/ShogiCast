@@ -73,11 +73,12 @@
     "studio:voicevox": "node scripts/voice-studio.mjs",
     "test:browser": "node scripts/browser-test.mjs",
     "test:model-browser": "node scripts/model-browser-test.mjs",
+    "test:regression": "node scripts/regression-test.mjs",
     "prepack": "npm run build",
     "review": "node scripts/cli.mjs",
     "test:package": "node scripts/package-test.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:package",
-    "release:local": "npm run check && npm run test:browser && npm run test:model-browser && python scripts/release.py"
+    "release:local": "npm ls --depth=0 && npm run check && npm run test:browser && npm run test:model-browser && npm run test:regression && python scripts/release.py"
   },
   "keywords": [
     "shogi",

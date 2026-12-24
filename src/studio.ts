@@ -5,8 +5,9 @@ import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
 import { type ModelHub, postJson, remoteAnalyze, remoteDeepSearch } from './model-client';
 import { listLegalMoves } from './moves';
+import { parseAndSanitizeGame as parse } from './sanitizer';
 import { callback, profile, remember } from './story';
-import { movie, paper, report } from './studio-media';
+import { drawScene, movie, paper, report, sceneSteps } from './studio-media';
 import type { DialogueLine, SanitizedGameTimeline as Game } from './types';
 
 interface Session {
@@ -20,10 +21,9 @@ interface Session {
   tv: () => void;
   resume?: () => void;
 }
-let parse: (input: string | ArrayBuffer) => Game;
+
 let broadcast: (game: Game) => void;
-function init(parser: typeof parse, play: typeof broadcast) {
-  parse = parser;
+function init(play: typeof broadcast) {
   broadcast = play;
 }
 function verified(sfen: string, usi: string, line: DialogueLine) {
@@ -61,7 +61,7 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
     if (primary) b.className = 'primary';
     b.onclick = async () => {
       const signal = controller.signal;
-      const controls = body.querySelectorAll<HTMLButtonElement>('button');
+      const controls = body.querySelectorAll<HTMLButtonElement>('button:enabled');
       controls.forEach((c) => {
         c.disabled = true;
       });
@@ -118,12 +118,14 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
   }
   const ids = ['attack', 'fortress', 'greedy', 'novice'];
   const options = ['攻撃型', '守備型', '駒得優先', '遠い利きを見落とす初級型'];
+  const branchLine: string[] = [];
+  let branchOpponent = 0;
   function play(branch: boolean) {
     let n = ply;
     const heading = add('h3');
     const opponent =
       branch && hub?.connected
-        ? select('対戦相手', ['端末内のAI', ...options.map((t) => 'Runner・' + t)])
+        ? select('対戦相手', ['端末内のAI', ...options.map((t) => 'Runner・' + t)], branchOpponent)
         : undefined;
     const signal = controller.signal;
     let revision = 0;
@@ -131,6 +133,10 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
     body.append(board);
     board.setAttribute('muted', '');
     const feedback = add('p');
+    feedback.className = 'answer';
+    feedback.tabIndex = -1;
+    feedback.setAttribute('role', 'status');
+    body.insertBefore(feedback, board);
     let pos = Position.newBySFEN(sfen)!;
     let moves: string[] = [];
     const seen = new Map<string, number>();
@@ -168,11 +174,28 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
         end;
       return !end;
     }
-    if (opponent) opponent.onchange = start;
+    function restoreBranch() {
+      start();
+      for (const m of branchLine) apply(m);
+    }
+    if (branch) restoreBranch();
+    if (opponent)
+      opponent.onchange = () => {
+        branchOpponent = opponent.selectedIndex;
+        branchLine.length = 0;
+        start();
+      };
     board.addEventListener('sc-play-move', async (e) => {
       const usi = (e as CustomEvent).detail.usi;
       if (branch) {
-        if (!apply(usi)) return;
+        if (!apply(usi)) {
+          branchLine.push(usi);
+          return;
+        }
+        const respond = (reply: string) => {
+          branchLine.push(usi, reply);
+          apply(reply);
+        };
         const ticket = revision;
         board.showPlayPosition(pos.sfen, usi, flip, false);
         if (opponent?.selectedIndex) {
@@ -187,15 +210,15 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
             const reply = await res.json();
             if (ticket !== revision || signal.aborted) return;
             if (!listLegalMoves(pos).some((m) => m.usi === reply.usi)) throw Error();
-            apply(reply.usi);
+            respond(reply.usi);
             return;
           } catch {
             if (ticket !== revision || signal.aborted) return;
             status('Runner から応手が届かなかったため、端末内のAIで続行します。');
-            opponent.selectedIndex = 0;
+            branchOpponent = opponent.selectedIndex = 0;
           }
         }
-        apply(analyse(pos.sfen, listLegalMoves(pos)[0].usi).best);
+        respond(analyse(pos.sfen, listLegalMoves(pos)[0].usi).best);
         return;
       }
       const frame = frames[n - 1],
@@ -211,8 +234,38 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
         (ai ? '　AI候補 ' + ai.bestText : '') +
         '\n' +
         frame.explanation;
+      feedback.focus({ preventScroll: true });
+      if (board.getBoundingClientRect().bottom > dialog.getBoundingClientRect().bottom)
+        dialog.scrollTop +=
+          feedback.getBoundingClientRect().top -
+          dialog.querySelector('header')!.getBoundingClientRect().bottom -
+          6;
+      else feedback.scrollIntoView({ block: 'nearest' });
     });
-    button('指し直す', start);
+    button('指し直す', () => {
+      if (branch) branchLine.length = 0;
+      start();
+    });
+    if (branch) {
+      button('待った', () => {
+        if (moves.length === branchLine.length) branchLine.splice(-(branchLine.length % 2 || 2));
+        restoreBranch();
+      });
+      button('分岐をコピー', async () => {
+        if (!branchLine.length) {
+          status('分岐の手を指してください。');
+          return;
+        }
+        const record = 'position sfen ' + sfen + ' moves ' + branchLine.join(' ');
+        try {
+          await navigator.clipboard.writeText(record);
+          status('分岐をUSIでコピーしました。');
+        } catch {
+          status(record);
+        }
+      });
+      add('small', 'この画面を閉じるまで、応手が完了した分岐を保持します。');
+    }
     if (resume && !branch)
       button(
         '本譜を見て放送を続ける',
@@ -363,22 +416,55 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
       if (!signal.aborted && !lines.length) status('探索履歴がありません。');
     });
   }
+  type ExtraGame = { name: string; size: number; data: Game };
+  let extras: ExtraGame[] = [];
+  let profileSide = 0;
+  let loadFailure = '';
   function diagnosis() {
     add('h3', '着手の傾向');
     add(
       'p',
-      '同じ側を持った棋譜をまとめて比較できます。現在の一局に追加する棋譜を選んでください。',
+      '同じ側の棋譜を追加します。追加分は合計8 MiB・30局まで。同じ局面と手順の重複は除きます。',
     );
-    const side = select('対象の手番', ['先手', '後手']);
+    const side = select('対象の手番', ['先手', '後手'], profileSide);
+    const mode = select('追加方法', ['一覧に追加', '追加分を置き換える']);
     const files = add('input');
     files.type = 'file';
     files.multiple = true;
     files.setAttribute('aria-label', '追加の棋譜');
-    const games = [game];
+    const list = add('div');
+    list.className = 'files';
     let title = '',
       lines: string[] = [];
-    function update() {
-      const r = profile(games, side.selectedIndex ? Color.WHITE : Color.BLACK);
+    const save = button('診断画像を保存', () => report(title, lines), true);
+    const usePrevious = add('button', '直前の一覧で再集計');
+    usePrevious.onclick = () => {
+      loadFailure = '';
+      update();
+    };
+    const key = (g: Game) => g.initialSfen + ' ' + g.positions.map((p) => p.lastMoveUsi).join(' ');
+    function update(message = '') {
+      list.replaceChildren('現在の一局');
+      extras.forEach(({ name }, i) => {
+        const row = document.createElement('div');
+        const remove = document.createElement('button');
+        remove.textContent = '削除';
+        remove.disabled = files.disabled;
+        remove.onclick = () => {
+          extras.splice(i, 1);
+          update();
+        };
+        row.append(name, ' ', remove);
+        list.append(row);
+      });
+      save.disabled = files.disabled || !!loadFailure;
+      usePrevious.hidden = !loadFailure || files.disabled;
+      if (files.disabled || loadFailure) {
+        status(files.disabled ? '読み込み中…' : loadFailure);
+        return;
+      }
+      const games = [game, ...extras.map((e) => e.data)];
+      const r = profile(games, profileSide ? Color.WHITE : Color.BLACK);
       title = r.title;
       lines = [
         games.length + '局 ・ ' + side.selectedOptions[0].text + ' ' + r.moves + '手',
@@ -386,34 +472,59 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
           ([k, v]) => k + '　' + v + '回　' + Math.round((v * 100) / (r.moves || 1)) + '%',
         ),
       ];
-      status(title + '\n' + lines.join('\n'));
+      status(message + title + '\n' + lines.join('\n'));
     }
-    side.onchange = update;
+    side.onchange = () => {
+      profileSide = side.selectedIndex;
+      update();
+    };
     const signal = controller.signal;
     files.onchange = async () => {
-      const list = Array.from(files.files ?? []);
-      if (list.reduce((n, f) => n + f.size, 0) > 8 * 1024 * 1024 || list.length > 30) {
-        status('合計8 MiB・30局以内で選んでください。');
-        return;
-      }
-      files.disabled = true;
+      const incoming = Array.from(files.files ?? []);
+      if (!incoming.length) return;
+      const next = mode.selectedIndex ? [] : [...extras];
+      const keys = new Set([key(game), ...next.map((e) => key(e.data))]);
+      let failed = '',
+        duplicates = 0;
+      files.disabled = mode.disabled = true;
+      update();
       try {
-        const extra: Game[] = [];
-        for (const file of list) {
-          const bytes = await file.arrayBuffer();
+        if (
+          incoming.length > 30 ||
+          [...next, ...incoming].reduce((n, f) => n + f.size, 0) > 8 * 1024 * 1024
+        )
+          throw Error('合計8 MiB・30局以内で選んでください。');
+        for (const file of incoming) {
+          failed = file.name + '　';
+          const data = parse(await file.arrayBuffer());
           signal.throwIfAborted();
-          extra.push(parse(bytes));
+          if (!data.totalPlies) throw Error('指し手がありません。');
+          const id = key(data);
+          if (keys.has(id)) {
+            duplicates++;
+            continue;
+          }
+          keys.add(id);
+          if (next.length >= 30) throw Error('追加は30局までです。');
+          next.push({ data, name: file.name, size: file.size });
         }
-        games.splice(1, games.length, ...extra);
-        update();
-      } catch {
-        if (!signal.aborted) status('追加できない棋譜があります。形式を確認してください。');
+        extras = next;
+        loadFailure = '';
+      } catch (err) {
+        if (!signal.aborted)
+          loadFailure =
+            failed +
+            (err instanceof Error ? err.message : '読み込み失敗') +
+            '　追加分は変更していません。';
       } finally {
-        files.disabled = false;
+        if (!signal.aborted) {
+          files.disabled = mode.disabled = false;
+          files.value = '';
+          update(duplicates ? '重複 ' + duplicates + '局を除外。\n' : '');
+        }
       }
     };
     update();
-    button('診断画像を保存', () => report(title, lines), true);
   }
   function media() {
     add('h3', '一局を持ち帰る');
@@ -427,10 +538,58 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
         '場面の字幕付き・音声なし。録画中は画面を開いたままにしてください。',
     );
     button('新聞PNGを保存', () => paper(game, ply, f, memory.links[index]), true);
+    button('出題用PNGを保存（答えを隠す）', () => paper(game, ply, f, '', true));
+    const duration = (short: boolean) => Math.ceil((reel.length * sceneSteps(short)) / 10);
+    add('p', '録画の目安　正方形 約' + duration(false) + '秒 ／ 縦型 約' + duration(true) + '秒');
+    const preview = add('details');
+    const summary = document.createElement('summary');
+    summary.textContent = '動画の各場面をプレビュー';
+    const format = select('プレビュー形式', ['正方形', '縦型']);
+    const scene = select(
+      'プレビュー場面',
+      reel.map((p) => p + '手目'),
+    );
+    const canvas = add('canvas');
+    preview.append(summary, format, scene, canvas);
+    const draw = () => {
+      if (!preview.open) return;
+      canvas.width = 1080;
+      canvas.height = format.selectedIndex ? 1920 : 1080;
+      drawScene(
+        canvas,
+        game,
+        frames,
+        memory.links,
+        reel,
+        !!format.selectedIndex,
+        scene.selectedIndex,
+      );
+    };
+    preview.ontoggle = draw;
+    format.onchange = scene.onchange = draw;
     for (const short of [false, true])
       button(short ? '縦型ショート' : 'ダイジェスト映像', async (signal) => {
-        await movie(game, frames, memory.links, reel, short, signal, status);
-        status('映像を保存しました。');
+        const cancel = add('button', '録画を中止');
+        const job = new AbortController();
+        cancel.onclick = () => job.abort();
+        try {
+          await movie(
+            game,
+            frames,
+            memory.links,
+            reel,
+            short,
+            AbortSignal.any([signal, job.signal]),
+            status,
+          );
+          status('映像を保存しました。');
+        } catch (e) {
+          if (signal.aborted) return;
+          if (!job.signal.aborted) throw e;
+          status('録画を中止しました。');
+        } finally {
+          cancel.remove();
+        }
       });
     add('p', 'タブを切り替えるか閉じると録画を中止します。');
   }
@@ -506,7 +665,7 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
   switchTo(resume ? 1 : 0);
   dialog.showModal();
 }
-const studio = { init, remember, callback, verified, open };
+const studio = { parse, init, remember, callback, verified, open };
 declare global {
   interface Window {
     storyStudio: typeof studio;
