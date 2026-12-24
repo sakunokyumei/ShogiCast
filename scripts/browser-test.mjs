@@ -18,6 +18,105 @@ try {
     console.error(e);
   });
   await page.goto(url);
+  assert.equal(await page.inputValue('#play-commentary'), 'captions');
+  await page.setViewportSize({ width: 1280, height: 820 });
+  const caption = await page.locator('#play-caption').boundingBox();
+  const board = await page.locator('.board-grid').boundingBox();
+  assert.ok(caption.x > board.x + board.width && caption.y + caption.height <= 820);
+
+  // Hold each utterance until explicitly released, even after the AI has replied.
+  await page.evaluate(() => {
+    window.calls = [];
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+      }
+    };
+    speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'ja-JP', localService: true }];
+    speechSynthesis.speak = (utterance) => window.calls.push(utterance);
+    speechSynthesis.cancel = () => {};
+  });
+  await page.selectOption('#play-commentary', 'audio');
+  await page.selectOption('#play-level', 'entry');
+  const playOpening = async () => {
+    await page.click('.sq[aria-label="7七"]');
+    await page.click('.sq[aria-label="7六"][data-legal]');
+    await page.waitForFunction(() => document.querySelectorAll('.play-move-item').length === 2);
+  };
+  await playOpening();
+  assert.equal(await page.locator('#play-settings').evaluate((el) => el.open), false);
+  assert.deepEqual(await page.evaluate(() => window.calls.map((u) => u.text)), [
+    '先手、ななろくふ。',
+  ]);
+  await page.evaluate(() => window.calls[0].onend());
+  await page.waitForFunction(() => window.calls.length === 2);
+  assert.match(await page.evaluate(() => window.calls[1].text), /^後手/);
+  await page.click('#play-undo');
+  await playOpening();
+  await page.click('#play-undo');
+  assert.equal(await page.evaluate(() => window.calls.length), 3);
+  assert.equal(await page.evaluate(() => window.calls[2].onend), null);
+  await page.reload();
+
+  // 0. Verify default Hirate Play Mode works immediately on open
+  assert.equal(await page.getAttribute('#tab-play', 'aria-selected'), 'true');
+  assert.equal(await page.locator('.sq').count(), 81);
+  // At a desktop zoom level, the ninth rank and both hands must fit without scrolling.
+  const waitForWholeBoard = () =>
+    page.waitForFunction(() => {
+      const shadow = document.querySelector('#main-card-player').shadowRoot;
+      const hands = shadow.querySelectorAll('.komadai');
+      return (
+        hands[0].getBoundingClientRect().top >= 0 &&
+        hands[1].getBoundingClientRect().bottom <= innerHeight
+      );
+    });
+  await page.setViewportSize({ width: 1279, height: 631 });
+  await waitForWholeBoard();
+  await page
+    .locator('#main-card-player')
+    .evaluate((player) =>
+      player.showPlayPosition('4k4/9/9/9/9/9/9/9/4K4 b RB2G2S2N2L9Prb2g2s2n2l9p 1'),
+    );
+  assert.equal(await page.locator('.hand-btn').count(), 14);
+  await waitForWholeBoard();
+  await page.click('#play-new');
+  await page.setViewportSize({ width: 960, height: 473 });
+  await waitForWholeBoard();
+  await page.click('.sq[aria-label="6九"]');
+  assert.ok(await page.locator('.sq[aria-label="5八"][data-legal]').isVisible());
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  const fittedWidth = (await page.locator('.board-grid').boundingBox()).width;
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.waitForFunction(
+    (narrow) =>
+      document
+        .querySelector('#main-card-player')
+        .shadowRoot.querySelector('.board-grid')
+        .getBoundingClientRect().width > narrow,
+    fittedWidth,
+  );
+  await page.click('.sq[aria-label="7七"]');
+  await page.click('.sq[aria-label="7六"][data-legal]');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#play-moves .play-move-item').length >= 2,
+  );
+  await page.click('#play-undo');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#play-moves .play-move-item').length === 0,
+  );
+  await page.click('.sq[aria-label="7七"]');
+  await page.click('.sq[aria-label="7六"][data-legal]');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#play-moves .play-move-item').length >= 2,
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.click('#play-review');
+  await page.getByText('AI解析 2 / 2', { exact: true }).waitFor();
+  await page.click('#tab-card');
+
   const card = () => page.locator('#main-card-player').evaluate((el) => el.cardData);
   const ready = () =>
     page.waitForFunction(() => document.querySelector('#share-url-input').value.includes('#c='));
@@ -40,6 +139,27 @@ try {
   await page.click('#load-sample-kif-btn');
   await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#review-list button').count(), 36);
+  await page.click('#review-studio');
+  const studio = page.locator('#story');
+  assert.ok(await studio.locator('.trail button').count());
+  for (const tab of ['次の一手', '分岐対局']) {
+    await studio.locator('nav').getByText(tab, { exact: true }).click();
+    await studio.locator('.sq[aria-label="7七"]').click();
+    await studio.locator('.sq[aria-label="7六"]').click();
+    assert.match(
+      await studio.locator('p').first().innerText(),
+      tab === '次の一手' ? /本譜と一致/ : /分岐.*☖/,
+    );
+  }
+  await studio.getByText('棋風', { exact: true }).click();
+  assert.match(await studio.locator('output').innerText(), /先手 18手/);
+  await studio.getByText('新聞・映像', { exact: true }).click();
+  const paper = page.waitForEvent('download');
+  await studio.getByText('新聞PNGを保存').click();
+  const news = await readFile(await (await paper).path());
+  assert.ok(news.includes(Buffer.from('IHDR')));
+  await page.keyboard.press('Escape');
+  assert.equal(await studio.isVisible(), false);
   const saving = page.waitForEvent('download');
   await page.click('#review-save');
   const text = await readFile(await (await saving).path(), 'utf8');
@@ -73,6 +193,7 @@ try {
   await page.click('#review-end');
   assert.match(await page.innerText('#review-caption'), /記録はここまで/);
   await page.click('#review-start');
+  await page.getByText('実況・表示の設定', { exact: true }).click();
   await page.selectOption('#review-speed', '5');
   await page.click('#review-play');
   await page.waitForFunction(() => Number(document.querySelector('#review-seek').value) >= 2);
@@ -87,6 +208,8 @@ try {
   await page.locator('#ply-slider').press('Home');
   const before = await card();
   assert.equal(before.actual.length, 3);
+  assert.equal(await page.locator('#edit-details').evaluate((el) => el.open), false);
+  await page.click('#edit-details summary');
   await page.fill('#card-title-input', '公開テスト');
   await page.check('#flip-board-check');
   await ready();
@@ -133,6 +256,7 @@ try {
   await ready();
   assert.deepEqual(await card(), edited);
   await page.goto(new URL('../shogi-cast.html', import.meta.url).href);
+  await page.click('#tab-review');
   await page.click('#load-sample-kif-btn');
   await page.getByText('AI解析 36 / 36', { exact: true }).waitFor({ timeout: 30000 });
   await page.click('#review-end');
@@ -147,6 +271,7 @@ try {
     '手合割：平手\n手数----指手---------消費時間--\n1 ７六歩(77)\n2 ３四歩(33)\n3 投了',
   );
   await page.click('#parse-kif-btn');
+  await page.getByText('実況・表示の設定', { exact: true }).click();
   await page.uncheck('#review-voice');
   await page.selectOption('#review-speed', '5');
   await page.click('#review-play');
@@ -170,9 +295,10 @@ try {
     };
     window.speechSynthesis.speak = (utter) => {
       window.spoken.push(utter.text);
-      setTimeout(() => utter.onend(), 25);
+      setTimeout(() => utter.onend?.(), 25);
     };
   });
+  await page.selectOption('#review-pacing', 'complete');
   await page.check('#review-voice');
   await page.click('#review-start');
   await page.click('#review-play');

@@ -5,6 +5,7 @@ import { PERSONAS } from './commentary';
 import { registerShogiCastElement, type ShogiCastElement } from './element';
 import { ModelHub } from './model-client';
 import { setupModels } from './model-settings';
+import { createPlay } from './play';
 import { createReview } from './review';
 import { PRACTICE_GAMES, PUBLIC_DOMAIN_SAMPLES } from './samples';
 import { listLegalMoves, parseAndSanitizeGame, suggestAlternativeLine } from './sanitizer';
@@ -39,12 +40,55 @@ export function initStudioApp(): void {
   const noteInput = document.getElementById('card-note-input') as HTMLInputElement | null;
   const flipCheckbox = document.getElementById('flip-board-check') as HTMLInputElement | null;
 
+  type AppMode = 'play' | 'review' | 'card';
   let revision = 0;
   let toastTimer = 0;
   let original = activeCard;
+  let mode: AppMode = 'play';
   const localFile = location.protocol === 'file:';
   const details = document.querySelector<HTMLDetailsElement>('#edit-details');
+  const reviewPanel = document.getElementById('review');
+  const modeTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-tab'));
   const modelHub = new ModelHub();
+  const workspace = player.closest('main');
+  let boardFitFrame = 0;
+  function scheduleBoardFit() {
+    if (boardFitFrame || !workspace || !player) return;
+    boardFitFrame = requestAnimationFrame(() => {
+      boardFitFrame = 0;
+      if (mode !== 'play' && !document.body.classList.contains('reviewing')) return;
+      const grid = player.shadowRoot?.querySelector('.board-grid')?.getBoundingClientRect();
+      if (!grid?.height) return;
+
+      const viewport = window.visualViewport;
+      const height = viewport?.scale === 1 ? Math.min(viewport.height, innerHeight) : innerHeight;
+      // Use the top of the layout in document coordinates. Scrolling a sticky board
+      // changes its screen position and should not change the size of the squares.
+      const top =
+        workspace.getBoundingClientRect().top +
+        scrollY +
+        Number.parseFloat(getComputedStyle(workspace).paddingTop);
+      const playerBounds = player.getBoundingClientRect();
+      // Measure both hands with their current contents, including any wrapped rows.
+      const spaceForGrid = height - top - 10 - (playerBounds.height - grid.height);
+      const fittedGridWidth = Math.max(
+        9 * 24,
+        Math.floor((spaceForGrid * grid.width) / grid.height),
+      );
+      const maxWidth = Math.ceil(fittedGridWidth + playerBounds.width - grid.width);
+      const value = maxWidth + 'px';
+      if (workspace.style.getPropertyValue('--studio-board-width') !== value)
+        workspace.style.setProperty('--studio-board-width', value);
+    });
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const boardObserver = new ResizeObserver(scheduleBoardFit);
+    boardObserver.observe(player);
+    for (const header of document.querySelectorAll('.topbar, .mode-tabs, #voice-credit'))
+      boardObserver.observe(header);
+  }
+  window.addEventListener('resize', scheduleBoardFit);
+  window.visualViewport?.addEventListener('resize', scheduleBoardFit);
   const review = createReview(
     player,
     (index) => {
@@ -52,8 +96,12 @@ export function initStudioApp(): void {
         if (titleInput) titleInput.value = index + 1 + '手目の次の一手';
         if (noteInput) noteInput.value = '';
         loadPlyIntoEditor(index);
+        setMode('card');
         player.scrollIntoView({ block: 'start' });
-      } else creatorSection?.scrollIntoView({ block: 'start' });
+      } else {
+        setMode('review');
+        creatorSection?.scrollIntoView({ block: 'start' });
+      }
     },
     modelHub,
   );
@@ -153,12 +201,55 @@ export function initStudioApp(): void {
     openModels: () => modelsUi.open(),
     onVoiceOverride: () => modelsUi.onExternalVoiceSelected(),
   });
+  const play = createPlay(player, modelHub, {
+    onReviewGame: (timeline) => openTimelineForReview(timeline),
+    openModels: () => modelsUi.open(),
+    notify: showToast,
+  });
   const modelsUi = setupModels(modelHub, player.audioEngine, {
     pause: review.pause,
     refreshVoices: voices.refresh,
-    onReviewChange: review.onModelsChanged,
+    onReviewChange: () => {
+      review.onModelsChanged();
+      play.syncModels();
+    },
     notify: showToast,
   });
+
+  function setMode(next: AppMode) {
+    mode = next;
+    document.body.dataset.mode = next;
+    scheduleBoardFit();
+    for (const tab of modeTabs) {
+      tab.setAttribute('aria-selected', String(tab.dataset.mode === next));
+    }
+    if (next === 'play') {
+      review.pause();
+      if (reviewPanel) reviewPanel.hidden = true;
+      document.body.classList.remove('reviewing');
+      play.activate();
+      return;
+    }
+    play.deactivate();
+    if (next === 'card') {
+      review.pause();
+      if (reviewPanel) reviewPanel.hidden = true;
+      document.body.classList.remove('reviewing');
+      player!.cardData = activeCard;
+      void syncShareOutputs(activeCard);
+      return;
+    }
+    if (reviewPanel?.hidden !== false) {
+      player!.cardData = activeCard;
+    }
+  }
+
+  for (const tab of modeTabs) {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.mode as AppMode | undefined;
+      if (target) setMode(target);
+    });
+  }
   const kokoroBtn = document.getElementById('toggle-kokoro-btn');
   kokoroBtn?.addEventListener('click', async () => {
     if (player.audioEngine.tier === 'kokoro-ai') {
@@ -187,6 +278,7 @@ export function initStudioApp(): void {
   // Listen to viral "Create from your game" event from inside <shogi-cast>
   player.addEventListener('sc-open-creator', (e) => {
     e.preventDefault();
+    setMode('card');
     creatorSection?.scrollIntoView({ behavior: 'smooth' });
     kifTextarea?.focus();
   });
@@ -267,7 +359,11 @@ export function initStudioApp(): void {
 
     populateSelect(actualSelect, card.actual[0], false);
     populateSelect(altSelect, card.alt?.[0] ?? '', true);
-    void syncShareOutputs(card);
+    activeCard = card;
+    if (!fromGame) {
+      if (mode !== 'card') setMode('card');
+      else void syncShareOutputs(card);
+    }
   }
 
   const rebuildEditorCard = () => {
@@ -299,51 +395,60 @@ export function initStudioApp(): void {
     void syncShareOutputs(nextCard);
   };
 
+  window.storyStudio?.init(parseAndSanitizeGame, (game) => {
+    openTimelineForReview(game);
+    document.getElementById('review-digest')?.click();
+  });
+  function openTimelineForReview(timeline: SanitizedGameTimeline) {
+    currentTimeline = timeline;
+    if (kifTextarea) kifTextarea.value = '';
+    if (noteInput) noteInput.value = '';
+    if (titleInput) titleInput.value = '';
+    if (!localFile) history.replaceState(null, '', location.pathname);
+    if (details) details.open = !timeline.totalPlies;
+
+    const editorControls = document.getElementById('studio-step-2');
+    if (editorControls) editorControls.hidden = false;
+
+    if (plySlider) {
+      plySlider.max = String(Math.max(0, timeline.totalPlies - 1));
+    }
+
+    if (highlightsRow) {
+      highlightsRow.replaceChildren();
+      highlightsRow.parentElement!.hidden = !timeline.highlights.length;
+      timeline.highlights.forEach((hl, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'highlight-chip';
+        btn.textContent = `★候補${i + 1}: ${hl.ply}手目（${hl.reasonJa}）`;
+        btn.addEventListener('click', () => {
+          if (titleInput) {
+            titleInput.value = hl.reasonJa;
+          }
+          loadPlyIntoEditor(hl.ply - 1, hl.alt);
+          setMode('card');
+        });
+        highlightsRow.appendChild(btn);
+      });
+    }
+
+    if (!timeline.totalPlies) {
+      loadPlyIntoEditor(0);
+      setMode('card');
+      return;
+    }
+
+    setMode('review');
+    review.load(timeline);
+  }
+
   const handleParseGameInput = (input: string | ArrayBuffer) => {
     try {
       const timeline = parseAndSanitizeGame(input);
       if (!timeline.totalPlies && !listLegalMoves(Position.newBySFEN(timeline.initialSfen)!).length)
         throw new Error('合法手のない局面は出題できません。');
-      currentTimeline = timeline;
-      if (kifTextarea) kifTextarea.value = '';
-      if (noteInput) noteInput.value = '';
-      if (titleInput) titleInput.value = '';
-      if (!localFile) history.replaceState(null, '', location.pathname);
-      if (details) details.open = true;
-
-      const editorControls = document.getElementById('studio-step-2');
-      if (editorControls) editorControls.hidden = false;
-
-      if (plySlider) {
-        plySlider.max = String(Math.max(0, timeline.totalPlies - 1));
-      }
-
-      if (highlightsRow) {
-        highlightsRow.replaceChildren();
-        timeline.highlights.forEach((hl, i) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'highlight-chip';
-          btn.textContent = `★候補${i + 1}: ${hl.ply}手目（${hl.reasonJa}）`;
-          btn.addEventListener('click', () => {
-            if (titleInput) {
-              titleInput.value = hl.reasonJa;
-            }
-            loadPlyIntoEditor(hl.ply - 1, hl.alt);
-          });
-          highlightsRow.appendChild(btn);
-        });
-      }
-
-      const firstHl = timeline.highlights[0];
-      if (firstHl) {
-        if (titleInput) titleInput.value = firstHl.reasonJa;
-        loadPlyIntoEditor(firstHl.ply - 1, firstHl.alt);
-      } else {
-        loadPlyIntoEditor(Math.max(0, timeline.totalPlies - 1));
-      }
-
-      review.load(timeline);
+      openTimelineForReview(timeline);
       if (!timeline.totalPlies) showToast('単独の局面を読み込みました。本譜の手を選んでください。');
       else if (statusToast) statusToast.hidden = true;
     } catch (err) {
@@ -417,6 +522,8 @@ export function initStudioApp(): void {
 
   plySlider?.addEventListener('input', () => {
     loadPlyIntoEditor(Number(plySlider.value));
+    if (mode !== 'card') setMode('card');
+    else void syncShareOutputs(activeCard);
   });
 
   for (const el of [actualSelect, altSelect, personaSelect, titleInput, noteInput, flipCheckbox]) {
@@ -516,9 +623,6 @@ export function initStudioApp(): void {
 
   // Initial URL hydration (`#c=...` or `?c=...` or `#create=1`)
   const hydrateFromLocation = async () => {
-    if (window.location.hash.includes('create=1')) {
-      creatorSection?.scrollIntoView({ behavior: 'smooth' });
-    }
     const token = extractTokenFromUrl(window.location);
     if (token) {
       try {
@@ -527,9 +631,16 @@ export function initStudioApp(): void {
         return;
       } catch {
         showToast('URLを読み込めなかったため、練習問題を表示しています。');
+        openCard(PUBLIC_DOMAIN_SAMPLES[0].card);
+        return;
       }
     }
-    openCard(PUBLIC_DOMAIN_SAMPLES[0].card);
+    if (window.location.hash.includes('create=1')) {
+      openCard(PUBLIC_DOMAIN_SAMPLES[0].card);
+      creatorSection?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    setMode('play');
   };
 
   window.addEventListener('hashchange', hydrateFromLocation);
@@ -538,7 +649,7 @@ export function initStudioApp(): void {
   const query = new URLSearchParams(location.search);
   const modelServerParam = query.get('model-server');
   if (modelServerParam) {
-    void modelsUi.connect(modelServerParam, true);
+    void modelsUi.connect(modelServerParam, false);
   } else if (modelHub.shouldAutoConnect()) {
     void modelsUi.connect(modelHub.endpoint, true);
   }
