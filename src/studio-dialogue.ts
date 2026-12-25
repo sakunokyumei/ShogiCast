@@ -1,4 +1,6 @@
+import { Square } from 'tsshogi';
 import type { Evaluation } from './analysis';
+import { at } from './board-guide';
 import {
   bestMoveRationale,
   commentary,
@@ -157,7 +159,7 @@ export function briefCommentary(
         ? ''
         : frame.check
           ? frame.responses === 1
-            ? '王手。受けは一つです。'
+            ? '王手。' + (guide?.response ?? '受けは一つです。')
             : '王手です。'
           : frame.defense
             ? frame.capture
@@ -367,7 +369,7 @@ export function studioDialogue(
                 : frames[i - 3]?.check && last?.responses !== 1
                   ? '王手が続きましたが、ここも玉をかわしました。'
                   : frame.explanation;
-      return [pro(intro + (last?.responses === 1 ? 'この一手です。' : '') + reply, 'quiet')];
+      return [pro(intro + reply, 'quiet')];
     }
     const only = last?.responses === 1;
     return [
@@ -405,36 +407,12 @@ export function studioDialogue(
 
   const risk = sharpAt(frames, scores, i, tone);
   if (risk && a) {
-    const strong = tone === 'spicy' || a.loss >= 1000;
     return [
-      host(
-        intro +
-          (frame.promoted ? frame.promoted + 'を作りましたが……' : 'おっと、') +
-          risk.piece +
-          'は大丈夫ですか？',
-        'surprise',
-      ),
+      host(intro + a.reply + 'で' + risk.piece + 'を取られる筋がありますね。'),
       pro(
-        strong ? 'いやあ、この手はないですね。' : 'うーん、私ならちょっと指しにくいですね。',
+        (tone === 'spicy' ? 'すぐに取り返せないのが痛いです。' : 'すぐには取り返せません。') +
+          (bestMoveRationale(frame, a)?.text ?? '代わりに' + a.bestText + 'を考えます。'),
         'dry',
-        420,
-      ),
-      host(
-        tone === 'spicy'
-          ? '先生、今のはずいぶんバッサリですね！'
-          : strong
-            ? 'そこまで言い切りますか。'
-            : '何が気になりますか？',
-        'surprise',
-        300,
-      ),
-      pro(
-        a.reply +
-          'で' +
-          risk.piece +
-          'を取られて、すぐには取り返せません。' +
-          (bestMoveRationale(frame, a)?.text ?? '私なら' + a.bestText + 'を先に読みますね。'),
-        'quiet',
         190,
       ),
     ];
@@ -501,6 +479,28 @@ export function studioDialogue(
     const turn = frame.commentaryTurn;
     switch (turn.kind) {
       case 'takesAttacker':
+        if (frame.capture === '飛車' && frame.move.endsWith('飛')) {
+          const black = frame.move.startsWith('☗');
+          return [
+            host(
+              intro +
+                (black ? '先手' : '後手') +
+                'の' +
+                frame.capture +
+                'が' +
+                (black ? '後手' : '先手') +
+                'の' +
+                frame.capture +
+                'を取りました。',
+            ),
+            pro(
+              frame.target
+                ? 'さらに' + frame.target + 'も狙っています。'
+                : '追われた側が逆に取り返しました。',
+              'dry',
+            ),
+          ];
+        }
         return [
           pro(intro + turn.threatened + 'を逃がすかと思いました。'),
           host('盤からいなくなったのは、追っていた' + frame.capture + 'のほうですね。', 'dry', 240),
@@ -548,13 +548,12 @@ export function studioDialogue(
     switch (frame.feature) {
       case 'sidePawn':
         return [
-          host(intro + 'あっ、その横の歩、取っちゃうんですか？', 'surprise'),
-          pro('ふふっ。私なら歩を取って満足して、飛車を帰すのを忘れるところです。', 'laugh', 240),
-          host('でも、飛車は無事に帰れます？', 'surprise', 220),
-          pro(
-            'そこなんです。横歩取りは、歩を一枚得したあとに飛車をどこへ引くかが面白いんですよ。' +
-              (frame.target ? '今は' + frame.target + 'にも当たっています。' : ''),
+          host(
+            intro +
+              '横歩を取り' +
+              (frame.target ? '、' + frame.target + 'にも当てました。' : 'ました。'),
           ),
+          pro('ふふっ。歩を一枚取ったあとが問題です。飛車の帰り道はありますか？', 'laugh', 160),
         ];
       case 'mirror':
         return [
@@ -765,7 +764,14 @@ export function studioDialogue(
       ];
     if (guide.label === '開いた筋' && !frame.capture && !frame.promoted) {
       if (i === 0 && frame.explanation.includes('角道'))
-        return [pro(intro + variedExplanation('角道を開けます。', variant) + guide.text)];
+        return [
+          pro(
+            intro +
+              '角道が開き、角の利きが' +
+              at(Square.newByUSI(guide.arrows[0][1])!) +
+              'まで伸びました。',
+          ),
+        ];
       if (!frame.important) return [pro(intro + guide.text)];
     }
     if (guide.label === '玉の守り' && !frame.capture && !frame.explanation.includes('中住まい')) {

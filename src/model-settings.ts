@@ -265,6 +265,8 @@ export function setupModels(
         { role: 'listener', speakerLabel: '聞き手', text: 'ここから面白い勝負ですね。' },
         { role: 'commentator', speakerLabel: '解説', text: 'ええ、２六歩と突く手が力強いですね。' },
       ]);
+    } catch {
+      hooks.notify('試聴に失敗しました。');
     } finally {
       if (id === serial) stopPreview();
     }

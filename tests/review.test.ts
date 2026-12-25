@@ -2,7 +2,7 @@ import { Color, handPieceTypes, Position, Square } from 'tsshogi';
 import { describe, expect, it } from 'vitest';
 import { analyse } from '../src/analysis';
 import { commentary, describeGame, formations, judgement } from '../src/broadcast';
-import { broadcastTiming, moveTimeLabel, quietOpening } from '../src/review-timing';
+import { broadcastTiming, moveTimeLabel, quietOpening, speechWindow } from '../src/review-timing';
 import { PUBLIC_DOMAIN_SAMPLES, SAMPLE_KIF_FOR_STUDIO } from '../src/samples';
 import { listLegalMoves, parseAndSanitizeGame } from '../src/sanitizer';
 import { studioDialogue } from '../src/studio-dialogue';
@@ -111,7 +111,8 @@ describe('whole-game broadcast', () => {
 
   it('skips routine opening commentary and uses recorded durations exactly', () => {
     const frames = describeGame(parseAndSanitizeGame(SAMPLE_KIF_FOR_STUDIO));
-    expect(quietOpening(frames[0], 1, true)).toBe(true);
+    expect(quietOpening(frames[0], 1, true)).toBe(false);
+    expect(broadcastTiming(undefined, true, false, 6400, 5).canInterrupt).toBe(false);
     expect(quietOpening(frames[0], 1, false)).toBe(false);
     expect(quietOpening(frames[14], 15, true)).toBe(false);
     expect(quietOpening(frames[15], 16, true)).toBe(true);
@@ -175,4 +176,15 @@ describe('whole-game broadcast', () => {
       expect(new Set(listLegalMoves(pos).map((m) => m.usi))).toEqual(expected);
     }
   });
+});
+
+it('記録時間で短縮する音声と字幕の境界', () => {
+  expect([1499, 1500, 3499, 3500, 6499, 6500].map((ms) => speechWindow(ms, 6500))).toEqual([
+    'silent',
+    'move',
+    'move',
+    'brief',
+    'brief',
+    'full',
+  ]);
 });

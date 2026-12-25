@@ -259,6 +259,11 @@ export function createPlay(
     // Only the AI reply waits. A fresh human move supersedes stale AI audio.
     if (ai && humanCall) await humanCall;
     if (ticket !== speechEpoch) return;
+    if (!(await audio.ready('ja'))) {
+      if (ticket === speechEpoch) hooks.notify('日本語の音声が見つかりません。字幕で実況します。');
+      return;
+    }
+    if (ticket !== speechEpoch) return;
     const first = lines[0];
     const call = audio.speakDialogue([
       {
@@ -304,12 +309,10 @@ export function createPlay(
       caption.append(paragraph);
     }
     if (speak && mode.endsWith('audio')) {
-      if (!audio.hasVoice('ja')) {
-        hooks.notify('日本語の音声が見つかりません。字幕で実況します。');
-        return;
-      }
       player.removeAttribute('muted');
-      void narrate(lines, ai).catch(() => {});
+      void narrate(lines, ai).catch(() =>
+        hooks.notify('読み上げに失敗しました。音声設定を確認してください。'),
+      );
     }
   }
 

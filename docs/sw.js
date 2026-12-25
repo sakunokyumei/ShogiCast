@@ -1,5 +1,5 @@
 const prefix = 'shogi-cast:' + self.registration.scope + ':';
-const name = prefix + '1775f9a3afc6';
+const name = prefix + '07bb54fca890';
 const assets = [
   './',
   './index.html',

@@ -849,7 +849,9 @@ export function commentary(
     speechText: toSpokenShogiJapanese(text),
   });
   const detail =
-    frame.explanation +
+    (frame.check && frame.responses === 1 && frame.guide?.response
+      ? frame.guide.response
+      : frame.explanation) +
     (frame.story && !frame.check && !frame.defense && !frame.end && (!a || a.loss < 300)
       ? frame.story[1]
       : '') +

@@ -60,8 +60,21 @@ describe('局面に基づく解説図と実況', () => {
       studioDialogue(games[2], [], n, p, 'live')
         .map((l) => l.text)
         .join('');
+    for (const [n, answer] of [
+      [59, '３一角'],
+      [81, '６二玉'],
+      [93, '９一玉'],
+    ] as const) {
+      for (const tone of ['live', 'calm', 'spicy'] as const) {
+        for (const role of ['tv', 'hot', 'study'] as const) {
+          const lines = studioDialogue(games[2], [], n, role, tone);
+          expect(lines.map((l) => l.text).join('')).toContain(answer);
+          expect(lines[0].role).toBe('listener');
+        }
+      }
+    }
     expect(body(59, 'study')).toContain('合法手は☖３一角だけ');
-    expect(body(59, 'class')).toContain('３一に駒を入れて防ぎます');
+    expect(body(59, 'class')).toContain('☖３一角と間に入れる一手です');
     expect(body(81, 'hot')).toContain('2回連続の王手');
     expect(body(95, 'class')).toContain('９四の桂馬');
   });

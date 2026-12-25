@@ -126,7 +126,18 @@ const appBuild = await esbuild.build({
 
 copyFileSync('dist/embed.min.js', 'docs/embed.min.js');
 const standaloneWorkerScript = `window.__SC_WORKER__=${JSON.stringify(workerText).replace(/<\/script/gi, '<\\/script')};`;
-const standalone = readFileSync('docs/index.html', 'utf8')
+const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const revision = createHash('sha256')
+  .update(readFileSync('docs/app.min.js'))
+  .update(readFileSync('docs/studio.min.js'))
+  .digest('hex')
+  .slice(0, 8);
+const page = readFileSync('docs/index.html', 'utf8').replace(
+  /(<span id="build-version">)[^<]*/,
+  '$1v' + version + ' · ' + revision,
+);
+writeFileSync('docs/index.html', page);
+const standalone = page
   .replace(
     '<script defer src="./studio.min.js"></script>',
     () =>

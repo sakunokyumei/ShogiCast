@@ -33,7 +33,17 @@ In game review, toggle 解説図 to show attacks, support and newly opened lines
 - **Japanese Game Commentary**: Follows opening move sequences and recognizes rook setups, silver attacks, and castles from the board. Explains discovered attacks and engine reply ideas with concrete squares and pieces. Includes original practice games. Broadcast mode follows recorded move times in real time. Live captions are on by default. Optional narration announces your move before the AI reply and skips stale commentary. Scores use Black’s perspective and may differ with search depth.
 - **Accessible & Internationalized Cards**: Keyboard board navigation (`Tab`, Arrow keys, `Enter`/`Space`), English card UI toggle, and optional international piece notation overlay.
 
+## Commentary and voice settings
+
+Open **実況の声** and choose one of four commentary styles. The preview uses move 35 of the original Side Pawn Capture sample. For local Japanese system voices you can select a voice, speed, pitch and volume for each speaker. Switch between a single narrator and a dialogue independently of tone. The classroom style can wait up to five seconds before answering.
+
+The browser stores the selected voice names and preferences for each style in local storage. These preferences do not include the game or audio. Use **この番組を初期設定に戻す** to clear the selected style. Available voices and pronunciation depend on the device. Optional voice engines have their own settings and licenses.
+
+Broadcast playback waits for speech to finish on untimed moves, even at fast playback speed. Recorded move times take priority. With less than 3.5 seconds left the app announces just the move, and with less than 1.5 seconds it uses captions and a piece sound. Choose **全手解説** to hear every explanation. A synthesis error pauses the review. Use **この手だけ聴く** to retry.
+
 ## Web Component & SDK
+
+When using `ShogiBroadcastAudio` directly, await `ready('ja')` to check voice availability and handle rejected `speakDialogue()` promises for system synthesis failures. Calling `stopSpeech()` intentionally ends playback without an error.
 
 ```html
 <script type="module" src="./embed.min.js"></script>

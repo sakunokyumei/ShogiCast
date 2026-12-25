@@ -220,7 +220,7 @@ describe('createModelServer HTTP & security integration', () => {
   });
 
   it('supports SSE and plain JSON deep-search responses and AbortController cancellation', async () => {
-    let aborted = false;
+    let onAbort: (() => void) | undefined;
     let jsonMode = false;
     const server = createServer(async (req, res) => {
       for await (const _ of req) {
@@ -239,10 +239,15 @@ describe('createModelServer HTTP & security integration', () => {
             JSON.stringify({ depth: 3, nodes: 200, score: 30, best: '7g7f', pv: ['7g7f'] }) +
             '\n\n',
         );
-        res.on('close', () => {
-          if (!res.writableEnded) aborted = true;
-        });
-        await new Promise((r) => setTimeout(r, 150));
+        if (onAbort) {
+          // Keep the response open until the client cancels. Observe the actual close
+          // event instead of guessing how quickly the server sees a disconnect.
+          const notify = onAbort;
+          res.once('close', () => {
+            if (!res.writableEnded) notify();
+          });
+          return;
+        }
         if (!res.destroyed) {
           res.write('data: [DONE]\n\n');
           res.end();
@@ -267,6 +272,9 @@ describe('createModelServer HTTP & security integration', () => {
     jsonMode = false;
 
     // AbortController cancellation
+    const disconnected = new Promise<void>((resolve) => {
+      onAbort = resolve;
+    });
     const ctrl = new AbortController();
     const p = remoteDeepSearch(
       endpoint,
@@ -278,8 +286,7 @@ describe('createModelServer HTTP & security integration', () => {
       ctrl.signal,
     );
     await expect(p).rejects.toThrow();
-    await new Promise((r) => setTimeout(r, 40));
-    expect(aborted).toBe(true);
+    await disconnected;
   });
 
   it('tracks deduplicated loopback endpoint history up to 5 entries and filters invalid saved entries', async () => {

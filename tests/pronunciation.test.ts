@@ -48,3 +48,12 @@ describe('pronunciation and prosody stabilization', () => {
     ).toBe('先手、どうぎん、');
   });
 });
+
+it('成駒名と成る着手を区別し、用語の前後は変えない', () => {
+  expect(toSpokenShogiJapanese('成香と成桂と成銀。☗１一香成、☖２九桂成、☗３二銀成。')).toBe(
+    'なりきょうとなりけいとなりぎん。先手、いちいち、きょうなり、後手、にーきゅう、けいなり、先手、さんに、ぎんなり。',
+  );
+  expect(toSpokenShogiJapanese('動ける。動かす。得した。得られる。７七の歩。')).toBe(
+    'うごける。動かす。とくした。得られる。なな、ななのふ。',
+  );
+});

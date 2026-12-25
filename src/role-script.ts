@@ -141,14 +141,14 @@ function study(c: Context): Script {
       alt +
       'で' +
       effect(before, best) +
-      '順' +
-      (r ? 'には、' + formatMove(after, r) + 'が応手の一例です。' : 'もあります。');
+      '順です。' +
+      (r ? 'これには' + formatMove(after, r) + 'が応手の一例です。' : '');
     return {
       short: '別案は' + alt + '。',
       lead: reply
         ? '本譜には' + formatMove(pos, reply) + 'で' + effect(pos, reply) + '手があります。'
         : '別の候補も読みます。',
-      detail: other,
+      detail: 'ここで' + c.n + '手目に戻します。別案は' + other,
     };
   }
   if (
@@ -171,8 +171,26 @@ function study(c: Context): Script {
       : take
         ? 'そこで' + formatMove(follow, take) + 'と取り返す順があります。'
         : reply.capturedPieceType
-          ? '直後に同じ場所では取り返せません。'
+          ? reply.capturedPieceType === P.PAWN && reply.pieceType === P.PAWN
+            ? ''
+            : at(reply.to) +
+              'の' +
+              pieceName(follow.board.at(reply.to)!.type) +
+              'はすぐには取れません。'
           : '';
+    if (
+      f.feature === 'sidePawn' &&
+      reply.pieceType === P.ROOK &&
+      reply.capturedPieceType === P.PAWN &&
+      reply.from instanceof Square &&
+      reply.from.rank === reply.to.rank &&
+      !follow.listAttackers(to).some((s) => s.equals(reply.to))
+    )
+      return {
+        short: notation + 'と横歩を取る案です。',
+        lead: '横歩を取った飛車を、すぐに追いますか？',
+        detail: 'ここでは追わず、' + notation + 'と横歩を取る案です。' + answer,
+      };
     const lead =
       f.guide?.label === '両取り' && reply.to.equals(to)
         ? '両取りですが、仕掛けた駒を取れますか？'
@@ -180,9 +198,11 @@ function study(c: Context): Script {
           ? '王手を外したあと、どの手を読みますか？'
           : undefined;
     return {
-      short: next + 'の候補は' + notation + '。',
+      short: f.explanation.includes('角道を開')
+        ? '角道を開けた手に、' + notation + 'で' + effect(pos, reply) + '案です。'
+        : '候補は' + notation + '。',
       lead:
-        lead ?? (f.feature === 'sidePawn' ? '横歩を取った飛車を、すぐに追いますか？' : undefined),
+        lead ?? (f.explanation.includes('角道を開') ? c.who + 'は角道を開けました。' : undefined),
       detail:
         (reply.to.equals(to) && reply.capturedPieceType ? '今の' + name + 'には、' : '') +
         notation +
@@ -266,13 +286,18 @@ function study(c: Context): Script {
       };
 }
 
-function lesson(c: Context): Script {
+function forkTargets(c: Context) {
+  return c.f
+    .guide!.arrows.map(([, dst]) => pieceName(c.pos.board.at(Square.newByUSI(dst)!)!.type))
+    .join('と');
+}
+function lesson(c: Context, frames?: Frame[]): Script {
   const { f, pos, to, name, type, n } = c,
     g = f.guide;
   const sq = at(to);
   if (f.mate)
     return {
-      short: '王手を外せなければ詰みです。',
+      short: g?.response ?? '王手を外せなければ詰みです。',
       lead: '玉で取る、逃げる、間に駒を入れる。どの方法が使えますか？',
       detail: (g?.response ?? 'どれも使えません。') + '王手を外す手が一つもないのが詰みです。',
     };
@@ -281,9 +306,9 @@ function lesson(c: Context): Script {
       escapes = g?.escapes ?? [];
     if (!escapes.length && blocks.length === 1 && f.responses === 1)
       return {
-        short: joined(blocks) + 'をふさぐ合駒です。',
+        short: (g?.response?.split('と')[0] ?? joined(blocks)) + 'の合駒です。',
         lead: '王手の線をどこで切れますか？',
-        detail: (g?.text ?? '') + joined(blocks) + 'に駒を入れて防ぎます。これを合駒といいます。',
+        detail: (g?.response ?? '') + 'このように王手の線を切る駒を合駒といいます。',
       };
     if (g?.label === '両王手')
       return {
@@ -293,13 +318,19 @@ function lesson(c: Context): Script {
       };
     if (escapes.length && c.previous?.check)
       return {
-        short: '玉の移動先は' + escapes.length + 'か所。',
+        short:
+          f.responses === 1
+            ? '逃げ道は' + joined(escapes) + 'だけ。'
+            : '玉の移動先は' + escapes.length + 'か所。',
         lead: 'また王手です。逃げ道は何か所残っていますか？',
         detail: joined(escapes) + 'の' + escapes.length + 'か所です。',
       };
     if (escapes.length)
       return {
-        short: '玉が動けるのは' + escapes.length + 'か所。',
+        short:
+          f.responses === 1
+            ? '玉は' + joined(escapes) + 'へ。'
+            : '玉が動けるのは' + escapes.length + 'か所。',
         lead: '王手です。玉はどこに動けますか？',
         detail: joined(escapes) + 'です。相手の駒が利いているマスには逃げられません。',
       };
@@ -355,13 +386,53 @@ function lesson(c: Context): Script {
       detail: rule + (g?.kind === 'attack' ? g.text : ''),
     };
   }
-  if (f.capture && c.last?.capture && c.last.usi.slice(2, 4) === to.usi)
+  const recapture = (i: number) =>
+    frames?.[i]?.capture &&
+    frames[i - 1]?.capture &&
+    frames[i].usi.slice(2, 4) === frames[i - 1].usi.slice(2, 4);
+  const countEarlier = (same: boolean) => {
+    let count = 0;
+    if (frames)
+      for (let i = n - 2; i >= 0 && count < 2; i--) {
+        const h = frames[i];
+        if (
+          !h.capture ||
+          h.defense ||
+          h.check ||
+          h.promoted ||
+          h.guide?.label === '両取り' ||
+          h.feature === 'sidePawn'
+        )
+          continue;
+        if (
+          same
+            ? recapture(i)
+            : !recapture(i) && h.capture === '歩' && (h.guide?.kind !== 'attack' || i % 2 === 1)
+        )
+          count++;
+      }
+    return count;
+  };
+  if (f.capture && recapture(n - 1)) {
+    const times = countEarlier(true);
+    if (times)
+      return {
+        short: sq + 'で' + f.capture + 'を取り返しました。',
+        lead: times === 1 ? 'ここで「同」と書くと、どのマスですか？' : undefined,
+        detail:
+          (times === 1 ? sq + 'です。' : '同じ' + sq + 'で、') +
+          (name === f.capture ? c.who + 'が相手の' : name + 'が') +
+          f.capture +
+          'を取り返しました。' +
+          (g?.kind === 'attack' ? g.text : ''),
+      };
     return {
       short: sq + 'で取り返しました。',
       lead: 'さっきと同じマスですね。',
       detail:
         'はい。' + sq + 'で取り返しました。棋譜では同じマスへの着手を「同」と書くことがあります。',
     };
+  }
   if (f.capture && f.sfenBefore) {
     const victim = Position.newBySFEN(f.sfenBefore)?.board.at(to);
     if (victim) {
@@ -373,7 +444,26 @@ function lesson(c: Context): Script {
           lead: f.capture + 'を取ったら、何を持駒にできますか？',
           detail: '成った駒は元に戻るので、持駒は' + base + 'です。',
         };
-      if (g?.kind !== 'attack' || n % 2 === 0)
+      if (g?.kind !== 'attack' || n % 2 === 0) {
+        const times = base === '歩' ? countEarlier(false) : 0;
+        if (times === 1)
+          return {
+            short: '二歩に気をつけましょう。',
+            lead: '取った歩を打てない筋はどこですか？',
+            detail: '自分の歩が残る筋には打てません。と金は数えません。',
+          };
+        if (times > 1)
+          return {
+            short: sq + 'で持駒に歩が加わりました。',
+            detail:
+              sq +
+              'で歩を取り、' +
+              c.who +
+              'の持駒の歩は' +
+              pos.hand(victim.color === Color.BLACK ? Color.WHITE : Color.BLACK).count(hand) +
+              '枚です。' +
+              (g?.kind === 'attack' ? g.text : ''),
+          };
         return {
           short:
             '持駒の' +
@@ -389,6 +479,7 @@ function lesson(c: Context): Script {
                 base +
                 'を空いているマスに打つことができます。打つときは成れません。',
         };
+      }
     }
   }
   if (g?.label === '開いた筋' && c.last?.guide?.label === '開いた筋')
@@ -401,7 +492,10 @@ function lesson(c: Context): Script {
     return {
       short: '動いた駒の後ろを見ましょう。',
       lead: '動かしていないのに、働きが変わった駒はどれですか？',
-      detail: g.text + '駒が動ける先や味方を支えるマスに「利き」があります。',
+      detail:
+        (f.explanation.includes('角道を開')
+          ? '角です。' + coord(g.arrows[0][1]) + 'まで道が開きました。'
+          : g.text) + '駒が動ける先や味方を支えるマスに「利き」があります。',
     };
   if (g?.kind === 'attack')
     return {
@@ -490,6 +584,11 @@ function live(c: Context, frames?: Frame[]): Script {
           : f.capture
             ? f.capture + 'を取って王手！'
             : who + 'から王手！';
+    const only = f.responses === 1 && listLegalMoves(pos)[0];
+    if (only) {
+      const answer = '防ぐなら、' + formatMove(pos, only) + 'だけ！';
+      return { short: '王手！' + answer, lead: call, detail: answer };
+    }
     const detail =
       f.responses === 1
         ? next + '、残された受けはたった一手です！'
@@ -505,20 +604,22 @@ function live(c: Context, frames?: Frame[]): Script {
         : g?.label === '合駒'
           ? name + 'で止めた！'
           : sq + 'へ脱出！',
-      lead: last?.responses === 1 ? 'ただ一つの受けを指しました！' : who + '、王手をしのぎます！',
+      lead: last?.responses === 1 ? undefined : who + '、王手をしのぎます！',
       detail:
         g?.label === '合駒'
-          ? g.text
+          ? sq + 'に' + name + 'を入れて、王手を止めた！'
           : f.capture
             ? f.capture + 'を取り、今度は' + next + 'の手番です。'
             : sq + 'へ玉が逃れました。',
     };
   if (g?.label === '両取り')
     return {
-      short: '一気に二枚を狙った！',
-      lead: '一枚で二枚に当てました！',
+      short: forkTargets(c) + 'の両取り！',
+      lead: name + 'が両取りをかけた！',
       detail: g.text,
-      joke: '両方逃がしたいけど、指せるのは一手です！',
+      joke: frames?.slice(Math.max(0, n - 13), n - 1).some((h) => h.guide?.label === '両取り')
+        ? undefined
+        : '両方逃がしたいけど、指せるのは一手です！',
     };
   if (f.feature === 'sidePawn')
     return {
@@ -543,12 +644,13 @@ function live(c: Context, frames?: Frame[]): Script {
     const lead = third
       ? sq + 'で三手続けて取り合いです！'
       : back
-        ? 'すぐに取り返した！'
+        ? f.capture + 'をすぐに取り返した！'
         : last?.capture
           ? '今度は' + who + 'が' + f.capture + 'を取った！'
           : who + '、' + f.capture + 'を奪った！';
     return {
-      short: lead,
+      short:
+        (third ? f.capture + 'を取り返した！' : lead) + (f.target ? f.target + 'にも当てた！' : ''),
       lead,
       detail: f.target
         ? 'さらに' + f.target + 'にも当たっています！'
@@ -631,7 +733,7 @@ function script(c: Context, role: Role, frames?: Frame[]) {
       detail: warning,
     };
   }
-  return role === 'class' ? lesson(c) : role === 'study' ? study(c) : live(c, frames);
+  return role === 'class' ? lesson(c, frames) : role === 'study' ? study(c) : live(c, frames);
 }
 
 export function rolePoint(f: Frame, n: number, role: Role, a?: Evaluation, frames?: Frame[]) {
@@ -681,23 +783,19 @@ export function roleDialogue(
     ) {
       const label = formatMove(c.pos, reply);
       const risk = label + 'で' + pieceName(victim) + 'を取られる筋';
-      if (role === 'class') s.detail += 'ただし、' + risk + 'にも注意しましょう。';
-      else if (role === 'study') s.lead = '本譜の難点は' + risk + 'です。';
+      if (role === 'class') {
+        s.lead =
+          (f.guide?.label === '両取り' ? forkTargets(c) + 'の両取りでも、' : '') +
+          '自分の' +
+          pieceName(victim) +
+          'は安全ですか？';
+        s.detail = risk + 'があります。攻める前に相手の利きも確かめましょう。';
+      } else if (role === 'study') s.lead = '本譜の難点は' + risk + 'です。';
       else {
+        if (f.guide?.label === '両取り') s.lead = forkTargets(c) + 'の両取り！';
         s.detail = 'ここは危ない！　' + risk + 'があります。';
         s.joke = undefined;
       }
-    } else if (
-      role === 'hot' &&
-      !calm &&
-      frames &&
-      f.important &&
-      a.best === f.usi &&
-      !a.loss &&
-      !f.defense &&
-      !s.joke
-    ) {
-      s.detail += '解析の第一候補と一致しました！';
     }
   }
   if (c && role === 'study' && f.feature === 'mirror' && !s.lead)
@@ -718,13 +816,36 @@ export function roleDialogue(
       s.joke = '歩を一枚もらって、飛車を置き忘れないようにします。';
     if (f.feature === 'return' && role === 'hot') s.joke = '飛車だけ巻き戻しましたね。';
   }
-  if (!calm && s.lead) add(true, intro + s.lead, hot ? 'surprise' : undefined);
-  const lead = calm && s.lead ? s.lead.replaceAll('！', '。') : '';
-  const detail = calm ? s.detail.replaceAll('！', '。') : s.detail;
+  if (
+    role === 'class' &&
+    !f.check &&
+    !f.defense &&
+    !f.mate &&
+    f.guide?.label !== '両取り' &&
+    n % 3 === 0 &&
+    !s.detail.startsWith('はい') &&
+    !s.lead?.includes('安全') &&
+    !s.lead?.includes('「同」') &&
+    !s.lead?.includes('打てない筋')
+  )
+    s.lead = s.detail === f.guide?.text ? s.short : undefined;
+  const peak =
+    hot &&
+    (f.mate ||
+      analysis.includes('逆転') ||
+      ['角', '飛車', '馬', '竜'].includes(f.capture ?? '') ||
+      (f.check && !c?.previous?.check));
+  const restrained = calm || (hot && !peak && !f.check && !f.capture && !f.target && !f.promoted);
+  if (s.lead)
+    add(
+      true,
+      intro + (restrained ? s.lead.replaceAll('！', '。') : s.lead),
+      peak ? 'surprise' : undefined,
+    );
+  const detail = restrained ? s.detail.replaceAll('！', '。') : s.detail;
   add(
     false,
     (lines.length ? '' : intro) +
-      lead +
       detail +
       (calm ? analysis.replaceAll('！', '。') : analysis) +
       f.end,
