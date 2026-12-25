@@ -14,10 +14,10 @@ import {
   Record as ShogiRecord,
   Square,
 } from 'tsshogi';
-import { listLegalMoves, PIECE_VALUE } from './moves';
+import { kingDistance, listLegalMoves, PIECE_VALUE, suggestAlternativeLine } from './moves';
 import type { HighlightCandidate, SanitizedGameTimeline } from './types';
 
-export { listLegalMoves, PIECE_VALUE };
+export { listLegalMoves, PIECE_VALUE, suggestAlternativeLine };
 export const MAX_GAME_BYTES = 8 * 1024 * 1024;
 
 /**
@@ -115,89 +115,6 @@ function recordedZeroTimes(text: string, format: RecordFormatType): Set<number> 
       });
   }
   return plies;
-}
-
-function kingDistance(a: Square, b: Square): number {
-  return Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
-}
-
-function scoreMoveTactically(pos: Position, move: Move): number {
-  let score = 0;
-  const enemyColor = reverseColor(pos.color);
-  const enemyKing = pos.board.findKing(enemyColor);
-  const ownKing = pos.board.findKing(pos.color);
-
-  if (move.capturedPieceType) {
-    score += PIECE_VALUE[move.capturedPieceType] * 1.15;
-  }
-  if (move.promote) {
-    score += 320;
-  }
-  if (!(move.from instanceof Square)) {
-    // Drop move
-    score += 110;
-  }
-  if (enemyKing) {
-    const dist = kingDistance(move.to, enemyKing);
-    if (dist === 1) score += 450;
-    else if (dist === 2) score += 220;
-  }
-  if (ownKing && kingDistance(move.to, ownKing) <= 2 && move.capturedPieceType) {
-    score += 240; // Defensive recapture near own King
-  }
-
-  const clone = pos.clone();
-  if (clone.doMove(move)) {
-    if (clone.checked) {
-      score += 480;
-    }
-    // Penalize hanging destination square slightly unless checking
-    const enemyAttackers = clone.board.hasPower(move.to, enemyColor);
-    const ownDefenders = clone.board.hasPower(move.to, pos.color);
-    if (enemyAttackers && !ownDefenders) {
-      score -= PIECE_VALUE[move.pieceType] * 0.55;
-    }
-  }
-  return score;
-}
-
-/**
- * Picks a sharp alternative move + 1-ply opponent reply for a turning-point position.
- */
-export function suggestAlternativeLine(pos: Position, actualUsi: string): string[] {
-  const legal = listLegalMoves(pos);
-  let bestAlt: Move | null = null;
-  let bestScore = -Infinity;
-
-  for (const m of legal) {
-    if (m.usi === actualUsi) continue;
-    // Avoid trivial unpromoted versions of the exact same move unless meaningful
-    if (actualUsi === m.usi + '+') continue;
-    const s = scoreMoveTactically(pos, m);
-    if (s > bestScore) {
-      bestScore = s;
-      bestAlt = m;
-    }
-  }
-
-  if (!bestAlt) return [];
-
-  const line = [bestAlt.usi];
-  const nextPos = pos.clone();
-  if (nextPos.doMove(bestAlt)) {
-    const replies = listLegalMoves(nextPos);
-    let topReply: Move | null = null;
-    let topReplyScore = -Infinity;
-    for (const r of replies) {
-      const rs = scoreMoveTactically(nextPos, r);
-      if (rs > topReplyScore) {
-        topReplyScore = rs;
-        topReply = r;
-      }
-    }
-    if (topReply) line.push(topReply.usi);
-  }
-  return line;
 }
 
 /**

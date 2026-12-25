@@ -4,10 +4,12 @@ import {
   commentary,
   type Frame,
   isSuboptimalComparison,
+  mateNote,
   replyConsequence,
 } from './broadcast';
 import { PERSONAS } from './commentary';
 import { toSpokenShogiJapanese } from './pronunciation';
+import { roleDialogue, rolePoint } from './role-script';
 import type { DialogueLine, PersonaId } from './types';
 
 export type Tone = 'calm' | 'live' | 'spicy';
@@ -83,7 +85,7 @@ function deliveryVariant(frames: Frame[], i: number, persona: PersonaId) {
   return (Math.imul(seed ^ (i + persona.charCodeAt(0)), 16777619) >>> 0) % 3;
 }
 
-function variedExplanation(text: string, persona: PersonaId, variant: number) {
+function variedExplanation(text: string, variant: number) {
   if (variant) {
     text = text
       .replace(
@@ -110,12 +112,7 @@ function variedExplanation(text: string, persona: PersonaId, variant: number) {
       )
       .replace('に当てています。', variant === 1 ? 'を狙っています。' : 'に利きが届いています。');
   }
-  return text.replace(/(です|ます)。/, (sentence, ending) => {
-    if (persona === 'study') return ending + 'ね。';
-    if (persona === 'class') return ending + 'よ。';
-    if (persona === 'hot') return ending + '！';
-    return sentence;
-  });
+  return text;
 }
 
 function commentaryFlow(frames: Frame[], scores: Score[], i: number) {
@@ -142,7 +139,48 @@ function commentaryFlow(frames: Frame[], scores: Score[], i: number) {
   if (i % 3 === 0 && (crossed || Math.abs(change) >= 280)) {
     return 'ここ二手で評価値が' + side + 'に' + (crossed ? '傾きました。' : '動きました。');
   }
-  if (i % 5 === 4 && Math.abs(change) < 80) return 'ここ二手は評価値がほぼ横ばいです。';
+}
+
+// Also used when the next recorded move is imminent. No later moves are consulted.
+export function briefCommentary(
+  frame: Frame,
+  n: number,
+  persona: PersonaId,
+  a?: Evaluation,
+  frames?: Frame[],
+): DialogueLine {
+  const guide = frame.guide;
+  const point =
+    persona !== 'tv'
+      ? rolePoint(frame, n, persona, a, frames)
+      : frame.mate
+        ? ''
+        : frame.check
+          ? frame.responses === 1
+            ? '王手。受けは一つです。'
+            : '王手です。'
+          : frame.defense
+            ? frame.capture
+              ? frame.capture + 'を取って王手を外します。'
+              : guide?.label === '合駒'
+                ? '合駒でしのぎました。'
+                : '玉が逃げました。'
+            : frame.feature === 'sidePawn'
+              ? '横歩を取りました。'
+              : guide?.label === '両取り'
+                ? '両取りです。'
+                : frame.target
+                  ? frame.target + 'を狙います。'
+                  : frame.capture
+                    ? frame.capture + 'を取りました。'
+                    : frame.explanation.split('。')[0] + '。';
+  const text = n + '手目、' + frame.move + '。' + point + frame.end;
+  return {
+    role: 'commentator',
+    speakerLabel: PERSONAS[persona].commentatorJa,
+    text,
+    speechText: toSpokenShogiJapanese(text),
+  };
 }
 
 export function studioDialogue(
@@ -157,6 +195,33 @@ export function studioDialogue(
     a = scores[i],
     meta = PERSONAS[persona];
   if (!frame) return [];
+  if (persona !== 'tv') {
+    const prior = scores[i - 2];
+    const swing =
+      persona === 'hot' &&
+      a &&
+      prior &&
+      !frame.check &&
+      !frame.defense &&
+      !frame.end &&
+      !mating(a) &&
+      !mating(prior) &&
+      a.score * prior.score < 0 &&
+      Math.min(Math.abs(a.score), Math.abs(prior.score)) >= 180;
+    const extra = swing
+      ? '二手前から評価が逆転し、' + (a.score > 0 ? '先手' : '後手') + 'に傾きました！'
+      : mateNote(frame, a);
+    return roleDialogue(
+      frame,
+      n,
+      persona,
+      tone,
+      a,
+      frames,
+      extra,
+      !!a?.replyUsi && prior?.replyUsi === a.replyUsi,
+    );
+  }
   const intro = n + '手目、' + frame.move + '。';
   const say = (host: boolean, text: string, delivery?: Voice, pauseMs = 130): DialogueLine => ({
     role: host ? 'listener' : 'commentator',
@@ -169,7 +234,29 @@ export function studioDialogue(
   const host = (s: string, v?: Voice, ms?: number) => say(true, s, v, ms);
   const pro = (s: string, v?: Voice, ms?: number) => say(false, s, v, ms);
   const base = commentary(frame, n, persona, a);
-  if (tone === 'calm') return base;
+  const guide = frame.guide;
+  const recentTakes = frames.slice(Math.max(0, i - 4), i).filter((f) => f.capture);
+  const transition =
+    i >= 4 &&
+    !frame.check &&
+    !frame.defense &&
+    !frame.capture &&
+    !frame.end &&
+    !mating(a) &&
+    recentTakes.length >= 3 &&
+    frames[i - 1]?.capture;
+  if (tone === 'calm')
+    return transition
+      ? [
+          pro(
+            intro +
+              '直前の四手で' +
+              recentTakes.length +
+              '回、駒を取り合いました。' +
+              base.at(-1)!.text.replace(intro, ''),
+          ),
+        ]
+      : base;
   const variant = deliveryVariant(frames, i, persona);
   const last = frames[i - 1];
   const recent = frames.slice(Math.max(0, i - 6), i);
@@ -185,7 +272,7 @@ export function studioDialogue(
               : 'ここで決まりました！'),
         'surprise',
       ),
-      pro('逃げる手も、王手を外す手もありません。' + frame.end, 'quiet', 340),
+      pro((guide?.response ?? '逃げる手も、王手を外す手もありません。') + frame.end, 'quiet', 340),
     ];
     if (frame.story && frame.usi[1] === '*')
       lines.push(
@@ -233,37 +320,63 @@ export function studioDialogue(
     )
       return [
         host(intro + '王手です。どうやってしのぎますか？', 'surprise'),
-        pro('実は、王手をしのぐ手は一つだけです。その先に、もう一手あります。', 'quiet', 230),
+        pro(
+          (guide?.response ?? '受けは一つだけです。') + 'その先に、もう一手あります。',
+          'quiet',
+          230,
+        ),
       ];
     const detail = base.at(-1)!.text;
     const again = frames[i - 2]?.check;
     if (frame.check) {
+      const streak = again && frames[i - 4]?.check;
       const lead = frame.defense
         ? '王手をしのいで、今度はこちらが王手です！'
         : frame.responses === 1
           ? '王手です。受けは一つです！'
           : again
-            ? 'さらに追います！'
+            ? streak
+              ? frames[i - 6]?.check
+                ? 'まだ王手が続きます！'
+                : 'これで三度続けて王手です！'
+              : 'また王手です！'
             : 'ここで王手です！';
-      const body = detail
-        .replace(/(^|。)王手です。/, '$1')
-        .replace('どの応手にも次の一手で詰ませられます。', '次の一手で詰ませられます。')
-        .replace(frame.defense ? '' : '応じる手は一つしかありません。', '');
+      const special = /開き王手|同時に王手|王手飛車/.test(frame.explanation);
+      const body =
+        guide?.response && !special
+          ? (frame.responses === 1 ? '' : '応じ方は' + frame.responses + '通り。') +
+            guide.response +
+            (frame.story && frame.usi[1] === '*' ? frame.story[1] : '') +
+            (mating(a) ? detail.slice(frame.explanation.length) : frame.end)
+          : detail
+              .replace(/(^|。)王手です。/, '$1')
+              .replace('どの応手にも次の一手で詰ませられます。', '次の一手で詰ませられます。')
+              .replace('応じる手は一つしかありません。', guide?.response ?? '');
       return [host(intro + lead, 'surprise'), ...(body ? [pro(body)] : [])];
+    }
+    if (guide && !mating(a) && !frame.end && (!a || a.loss < 300)) {
+      const reply =
+        guide.label === '合駒'
+          ? guide.text
+          : frame.capture
+            ? frame.explanation
+            : frame.target
+              ? '玉を逃がしながら、' + frame.target + 'に当てました。'
+              : guide.arrows.length && guide.arrows[0][0] !== frame.usi.slice(0, 2)
+                ? guide.text
+                : frames[i - 3]?.check && last?.responses !== 1
+                  ? '王手が続きましたが、ここも玉をかわしました。'
+                  : frame.explanation;
+      return [pro(intro + (last?.responses === 1 ? 'この一手です。' : '') + reply, 'quiet')];
     }
     const only = last?.responses === 1;
     return [
-      pro(
-        intro + (only ? 'この一手です。' : '') + variedExplanation(detail, persona, variant),
-        'quiet',
-      ),
+      pro(intro + (only ? 'この一手です。' : '') + variedExplanation(detail, variant), 'quiet'),
     ];
   }
 
-  const lesson = persona === 'class',
-    hot = persona === 'hot';
   const prior = sharpAt(frames, scores, i - 1, tone);
-  if (prior && !lesson) {
+  if (prior) {
     const taken = frame.usi.slice(2, 4) === prior.square && frame.capture === prior.piece;
     if (taken)
       return [
@@ -291,8 +404,8 @@ export function studioDialogue(
   }
 
   const risk = sharpAt(frames, scores, i, tone);
-  if (risk && a && !lesson) {
-    const strong = tone === 'spicy' || hot || a.loss >= 1000;
+  if (risk && a) {
+    const strong = tone === 'spicy' || a.loss >= 1000;
     return [
       host(
         intro +
@@ -319,10 +432,8 @@ export function studioDialogue(
         a.reply +
           'で' +
           risk.piece +
-          'を取られて、すぐには取り返せません。私なら' +
-          a.bestText +
-          'を先に読みますね。' +
-          (bestMoveRationale(frame, a)?.text ?? ''),
+          'を取られて、すぐには取り返せません。' +
+          (bestMoveRationale(frame, a)?.text ?? '私なら' + a.bestText + 'を先に読みますね。'),
         'quiet',
         190,
       ),
@@ -353,6 +464,33 @@ export function studioDialogue(
       ];
     return base;
   }
+  if (
+    tone === 'spicy' &&
+    a &&
+    a.loss >= 300 &&
+    a.best !== frame.usi &&
+    !scores.slice(Math.max(0, i - 3), i).some((s) => s && s.loss >= 300)
+  ) {
+    const reply = replyConsequence(frame, a);
+    const alternative = bestMoveRationale(frame, a);
+    if (reply && alternative && !reply.recapture)
+      return [
+        host(intro + 'このまま進めて大丈夫ですか？'),
+        pro('そこは甘く見られません。' + reply.text, 'dry'),
+        host('では、どこを変えましょう？'),
+        pro(alternative.text),
+      ];
+  }
+  if (transition && !frame.important && (!a || a.loss < 300))
+    return [
+      host(intro + 'ここで取り合いが止まりましたね。'),
+      pro(
+        '直前の四手で' +
+          recentTakes.length +
+          '回、駒を取り合いました。' +
+          (guide?.text ?? frame.explanation),
+      ),
+    ];
   const comparison = a && isSuboptimalComparison(a) && comparisonAt(frames, scores, i);
   if (comparison && a)
     return [
@@ -406,7 +544,7 @@ export function studioDialogue(
     (!a || a.loss < 300) &&
     !frames.slice(0, i).some((f) => f.feature === frame.feature)
   ) {
-    const laugh = lesson ? 'ふふっ。' : hot ? 'あははっ！' : 'ははっ。';
+    const laugh = 'ははっ。';
     switch (frame.feature) {
       case 'sidePawn':
         return [
@@ -463,6 +601,8 @@ export function studioDialogue(
     return [host(intro + frame.tactic[0]), pro(frame.tactic[1])];
 
   if (!a || a.loss < 300) {
+    if (guide?.label === '両取り')
+      return [host(intro + '一枚動かして、狙いは二つですか？'), pro(guide.text)];
     if (
       frames[i - 2]?.feature === 'sidePawn' &&
       frame.usi.slice(0, 2) === frames[i - 2].usi.slice(2, 4)
@@ -499,7 +639,7 @@ export function studioDialogue(
             (frames[i - 2]?.capture && frames[i - 2].usi.slice(2, 4) === frame.usi.slice(2, 4)
               ? '同じ場所で、まだ取り合います。'
               : '') +
-            variedExplanation(frame.explanation, persona, variant),
+            variedExplanation(frame.explanation, variant),
         ),
       ];
     if (last?.explanation === frame.explanation && !frame.capture && !frame.promoted)
@@ -508,6 +648,8 @@ export function studioDialogue(
   // Compare the actual response to the engine line, even when playback starts here.
   const prev = scores[i - 1];
   if (prev && prev.loss >= 300 && prev.replyUsi === frame.usi && !mating(prev)) {
+    if (frame.capture && scores[i - 2]?.replyUsi === last.usi && last.capture)
+      return [pro(intro + frame.explanation)];
     if (frame.capture)
       return [
         host(intro + '狙っていたのは、この' + frame.capture + 'ですか。'),
@@ -527,12 +669,25 @@ export function studioDialogue(
     const mover = frame.move.startsWith('☗') ? '先手' : '後手';
     const responder = mover === '先手' ? '後手' : '先手';
     const prior = scores[i - 2];
-    if (prior && prior.best === a.best && prior.loss >= 300)
+    if (prior && prior.best === a.best && prior.loss >= 300) {
+      // Don't turn the same engine preference into an interview every other move.
+      if (scores[i - 4]?.best === a.best || frame.capture) return [pro(intro + frame.explanation)];
+      if (guide?.kind === 'attack' || guide?.kind === 'guard')
+        return [host(intro + 'ここは' + a.bestText + 'を見送りましたね。'), pro(guide.text)];
+      const detail = guide?.label === '歩の利き' ? guide.text : frame.explanation;
       return [
         host(intro + mover + 'にはまだ' + a.bestText + 'の筋が残っていますね。'),
-        pro('前回から変わったのは、' + last.move + 'が入ったことです。' + frame.explanation),
+        pro('前回から変わったのは、' + last.move + 'が入ったことです。' + detail),
       ];
+    }
     if (prev && prev.loss >= 300 && !mating(prev)) {
+      if (
+        guide &&
+        (guide.kind === 'attack' || guide.kind === 'guard') &&
+        !frame.promoted &&
+        !frame.capture
+      )
+        return [pro(intro + guide.text)];
       if (prev.replyUsi === a.best)
         return [
           host(intro + prev.reply + 'という手もありましたね。'),
@@ -543,17 +698,7 @@ export function studioDialogue(
           ),
         ];
       if (scores[i - 2]?.replyUsi === a.replyUsi && a.replyUsi)
-        return [
-          host(intro + 'まだ' + a.reply + 'の筋がありますね。'),
-          pro(
-            alternative ??
-              'そうなんです。' +
-                frame.explanation +
-                'その前に' +
-                a.bestText +
-                'も考えたかったですね。',
-          ),
-        ];
+        return [pro(intro + frame.explanation)];
       return [
         host(intro + frame.explanation),
         pro(
@@ -569,13 +714,7 @@ export function studioDialogue(
         host('ここで' + a.reply + 'と来たら？'),
         pro(alternative ?? 'それが気になります。' + a.bestText + 'も比べたいですね。', 'quiet'),
       ];
-    const q = lesson
-      ? '別の手と比べてみてもいいですか？'
-      : persona === 'study'
-        ? '控室ではどんな順を読んでいますか？'
-        : hot
-          ? 'ここで踏み込みました！　どうですか？'
-          : '本譜に対する' + responder + 'の応手は何が気になりますか？';
+    const q = '本譜に対する' + responder + 'の応手は何が気になりますか？';
     return [
       host(intro + q),
       pro(consequence ?? '私が気になるのは、本譜に' + a.reply + 'と来る順です。', 'quiet', 210),
@@ -601,11 +740,55 @@ export function studioDialogue(
     !recent.some((f, k) => f.important && scores[i - recent.length + k]?.best === f.usi)
   ) {
     return [
-      host(intro + (hot ? 'ぴたり、第一候補です！' : 'この手、解析の第一候補ですね。'), 'surprise'),
+      host(intro + 'この手、解析の第一候補ですね。', 'surprise'),
       pro(frame.explanation + 'ここからは' + a.reply + 'と応じる順に注目です。'),
     ];
   }
-  const body = variedExplanation(frame.explanation, persona, variant);
+  if (guide && (!a || a.loss < 300)) {
+    if (
+      !frame.capture &&
+      !frame.promoted &&
+      !frame.important &&
+      last?.explanation.includes('飛車先') &&
+      frame.explanation.includes('飛車先') &&
+      last.usi[2] !== frame.usi[2]
+    )
+      return [
+        pro(
+          intro +
+            '互いに飛車先を伸ばしました。' +
+            last.usi[2] +
+            '筋と' +
+            frame.usi[2] +
+            '筋、どちらから歩を交換するでしょうか。',
+        ),
+      ];
+    if (guide.label === '開いた筋' && !frame.capture && !frame.promoted) {
+      if (i === 0 && frame.explanation.includes('角道'))
+        return [pro(intro + variedExplanation('角道を開けます。', variant) + guide.text)];
+      if (!frame.important) return [pro(intro + guide.text)];
+    }
+    if (guide.label === '玉の守り' && !frame.capture && !frame.explanation.includes('中住まい')) {
+      const path = frames[i - 2];
+      if (path?.move.includes('玉') && path.usi.slice(2, 4) === frame.usi.slice(0, 2)) {
+        return [host(intro + path.move + 'から、玉を続けて運びますね。'), pro(guide.text)];
+      }
+      return [pro(intro + guide.text)];
+    }
+    if (guide.label === '守り' && last?.threat && guide.arrows[0][1] === last.threat)
+      return [host(intro + '狙われていた' + last.target + 'はどうなりますか？'), pro(guide.text)];
+    if (guide.label === '歩の利き' && frame.explanation.includes('ひとつ前'))
+      return [pro(intro + guide.text)];
+    if (
+      frame.target &&
+      !frame.promoted &&
+      !frame.capture &&
+      last?.target &&
+      last.usi.slice(2, 4) === frame.threat
+    )
+      return [host(intro + '今度はどちらが狙われていますか？'), pro(guide.text)];
+  }
+  const body = variedExplanation(frame.explanation, variant);
   if (base.length === 1 || frame.capture || frame.promoted) {
     const flow = commentaryFlow(frames, scores, i);
     return flow ? [host(intro + flow), pro(body)] : [pro(intro + body)];

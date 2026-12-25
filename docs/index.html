@@ -339,6 +339,17 @@
     .commentary-caption p[data-speaking=true] strong { text-decoration:underline; text-underline-offset:4px; }
     .commentary-caption p + p { margin-top:6px; }
     .commentary-caption p[data-speaking=true] { color:#ffe09a; }
+    #review-diagram {border-radius:0 0 11px 11px;padding:10px 14px;margin-top:-12px;background:var(--page-bg);border:1px solid var(--page-border);border-top:0}
+    #review-caption:has(+ #review-diagram:not([hidden])) {border-radius:11px 11px 0 0}
+    .diagram-head {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .diagram-head strong {font-size:.84rem;color:var(--page-accent);margin-right:auto}
+    .diagram-head button {font-size:.78rem;padding:5px 10px}
+    .diagram-head button[aria-pressed=true] {background:#126353;color:white;border-color:#126353}
+    #review-evidence {margin-top:6px;line-height:1.6;font-size:.84rem}
+    #review-evidence:empty {display:none}
+    .commentary-caption p {display:grid;grid-template-columns:auto 1fr;align-items:baseline}
+    .commentary-caption strong {min-width:3em;line-height:1.55;padding:1px 5px;border-radius:5px;text-align:center;background:#203d57}
+    .commentary-caption p[data-role=listener] strong {background:#472d40}
     .review-performance { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
     .review-performance button { font-size:.77rem; }
     .review-playback { display:grid; gap:8px; }
@@ -489,7 +500,10 @@
       .review-playback .transport button{font-size:.79rem}
       .review{padding:8px;gap:6px}
       #review-caption{padding:8px 10px;line-height:1.5;font-size:.86rem;max-height:96px;overflow:auto}
-      #review-caption+.review-performance{order:-1}
+      #review-diagram{order:-4;margin-top:-6px;padding:6px 9px}
+      #review-diagram+.review-performance{order:-1}
+      .diagram-head button{font-size:.72rem;padding:4px 7px}
+      #review-evidence{font-size:.78rem;margin-top:4px}
       .play-panel{padding:10px;gap:7px}
       .play-status-box{order:-4;padding:6px 10px}
       .play-panel>.play-actions{order:-3}
@@ -639,7 +653,17 @@
           <option value="off">オフ</option>
           <option value="captions" selected>字幕</option>
           <option value="audio">音声と字幕</option>
+            <option value="brief">要点だけ・字幕</option>
+            <option value="brief-audio">要点だけ・音声と字幕</option>
         </select></label>
+          <label>解説役<select aria-label="対局の解説役" id="play-style">
+            <option value="tv">大盤解説・形勢と流れ</option><option value="study">控室検討・候補手と応手</option>
+            <option value="hot">熱血実況・攻防の連続</option><option value="class">将棋教室・問いと答え</option>
+          </select></label>
+          <label>口調<select aria-label="対局の口調" id="play-tone">
+            <option value="live">笑いあり</option><option value="spicy">辛口・笑いあり</option>
+            <option value="calm">落ち着いた解説</option>
+          </select></label>
       </div>
       <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
       <div id="play-moves" aria-label="対局の指し手"></div>
@@ -690,8 +714,12 @@
           <button class="pill-btn" id="review-skip" hidden>待ち時間を飛ばす</button>
         </div>
         <div class="review-settings">
+          <label>解説役<select aria-label="一局解説のスタイル" id="review-style">
+            <option value="tv">大盤解説・形勢と流れ</option><option value="study">控室検討・候補手と応手</option>
+            <option value="hot">熱血実況・攻防の連続</option><option value="class">将棋教室・問いと答え</option>
+          </select></label>
           <label class="replay-mode">再生方法<select aria-label="実況の進行" id="review-pacing" aria-describedby="review-pacing-hint">
-            <option value="broadcast">中継テンポ</option><option value="complete">全手解説</option>
+            <option value="broadcast">中継テンポ</option><option value="complete">全手解説</option><option value="brief">要点実況（内蔵）</option>
           </select></label>
           <label><input type="checkbox" id="review-voice" checked>音声</label>
         </div>
@@ -700,6 +728,14 @@
       <p id="review-theme"></p>
       <small id="review-caption-status" class="caption-status" hidden aria-live="polite"></small>
       <div id="review-caption" class="commentary-caption" aria-live="polite"></div>
+      <div id="review-diagram" hidden>
+        <div class="diagram-head">
+          <strong id="review-focus"></strong>
+          <button id="review-before" class="pill-btn" aria-pressed="false">着手前を見る</button>
+          <button id="review-guide" class="pill-btn" aria-pressed="true" aria-controls="review-evidence">解説図</button>
+        </div>
+        <div id="review-evidence"></div>
+      </div>
       <div class="review-performance">
         <button class="pill-btn" id="review-studio" hidden>一局を深掘り</button>
         <button class="pill-btn" id="review-exit">この手をカードにする</button>
@@ -713,10 +749,6 @@
         <div class="review-settings">
           <label><input type="checkbox" id="review-quiz">見どころ再生で次の一手を出題</label>
           <label><input type="checkbox" id="review-verified">外部実況を盤面確認済みの文に限定</label>
-          <label>解説役<select aria-label="一局解説のスタイル" id="review-style">
-            <option value="tv">大盤解説</option><option value="study">控室検討</option>
-            <option value="hot">熱血実況</option><option value="class">将棋教室</option>
-          </select></label>
           <label>口調<select aria-label="実況の口調" id="review-tone">
             <option value="live">笑いあり</option><option value="spicy">辛口・笑いあり</option>
             <option value="calm">落ち着いた解説</option>
@@ -762,6 +794,7 @@
         <div id="review-list"></div>
       </details>
       <div class="review-performance" role="group" aria-label="書き出し">
+        <button class="pill-btn" id="review-save-digest">見どころ台本を保存（TXT）</button>
         <button class="pill-btn" id="review-save">実況台本を保存（未表示の手は内蔵解説で補完・TXT）</button>
       </div>
     </section>

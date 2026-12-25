@@ -289,6 +289,86 @@ try {
   await click('#review-play');
   await shot('review-desktop');
   console.log('PASS 10 26 33 35 39 40 41');
+  await click('#review-close');
+  await l('#practice-game').selectOption({ index: 2 });
+  await click('#load-sample-kif-btn');
+  await page.getByText('AI解析 95 / 95', { exact: true }).waitFor({ timeout: 30000 });
+  const ply = async (n) => {
+    await l('#review-list button')
+      .nth(n - 1)
+      .click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+  };
+  await ply(59);
+  const overlay = l('#main-card-player .guide-arrows');
+  assert.match(await txt('#review-caption'), /３一角と間に/);
+  assert.match(await txt('#review-evidence'), /合駒/);
+  const path = overlay.locator('path').first();
+  const originalPath = await path.getAttribute('d');
+  await shot('guide-check');
+  for (const [role, expected] of [
+    ['study', /合法手は☖３一角/],
+    ['hot', /竜を作って王手/],
+    ['class', /合駒といいます/],
+  ]) {
+    await sel('#review-style', role);
+    assert.match(await txt('#review-caption'), expected);
+    assert.equal(await value('#review-seek'), '59');
+    assert.equal(await path.getAttribute('d'), originalPath);
+  }
+  await shot('roles-class');
+  const lesson = await download(() => click('#review-save'));
+  assert.match(lesson.toString(), /合駒といいます/);
+  await sel('#review-style', 'tv');
+  await click('#review-before');
+  assert.equal(await overlay.count(), 0);
+  assert.equal(await value('#review-seek'), '59');
+  await click('#review-before');
+  assert.equal(await path.getAttribute('d'), originalPath);
+  await click('#review-guide');
+  assert.equal(await overlay.count(), 0);
+  await click('#review-guide');
+  if (!(await vis('#review-flip')))
+    await page.getByText('実況・表示の設定', { exact: true }).click();
+  await l('#review-flip').check();
+  assert.notEqual(await path.getAttribute('d'), originalPath);
+  await l('#review-flip').uncheck();
+  await ply(81);
+  assert.match(await txt('#review-evidence'), /玉の移動先/);
+  await sel('#review-pacing', 'brief');
+  assert.equal(await l('#review-caption p').count(), 1);
+  assert.ok(!(await vis('#review-scene')));
+  await sel('#review-pacing', 'complete');
+  await ply(95);
+  assert.match(await txt('#review-caption'), /９四の桂馬が８二を支えて/);
+  await shot('guide-mate');
+  const recap = await download(() => click('#review-save-digest'));
+  assert.match(recap.toString(), /見どころ（全95手）[\s\S]*経過　[\s\S]*詰み勝ち/);
+  await click('#tab-play');
+  assert.equal(await overlay.count(), 0);
+  await sel('#play-commentary', 'brief');
+  await sel('#play-opponent', 'pvp');
+  await move('7七', '7六');
+  await move('3三', '3四');
+  assert.equal(await l('#play-caption p').count(), 1);
+  const roleCalls = new Set();
+  for (const role of ['tv', 'class', 'study', 'hot']) {
+    await sel('#play-style', role);
+    roleCalls.add(await l('#play-caption p').evaluate((p) => p.lastChild.textContent));
+  }
+  assert.equal(roleCalls.size, 4);
+  await sel('#play-commentary', 'captions');
+  await sel('#play-tone', 'calm');
+  await click('#play-review');
+  assert.equal(await value('#review-style'), 'hot');
+  assert.equal(await value('#review-tone'), 'calm');
+  console.log(
+    'PASS four roles, same position, diagram, transcript, live switch and review handoff',
+  );
+  console.log(
+    'PASS check, mate, guide toggle, before/after, flip, compact narration, highlights transcript',
+  );
+
   await fresh();
   const connect = async (i) => {
     await click('#model-settings');

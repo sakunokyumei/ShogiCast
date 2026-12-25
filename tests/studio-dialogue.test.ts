@@ -165,3 +165,43 @@ describe('ライブ実況の王手の説明', () => {
     expect(lines[1].speechText).toContain(toSpokenShogiJapanese(expected));
   });
 });
+
+describe('解説役の着眼点', () => {
+  const read = (
+    n: number,
+    role: 'study' | 'hot' | 'class',
+    tone: 'spicy' | 'live' | 'calm' = 'live',
+  ) =>
+    studioDialogue(frames, scores, n, role, tone)
+      .map((l) => l.text)
+      .join('');
+  it('同じ両取りで応手、勢い、手筋の問いを分ける', () => {
+    expect(read(28, 'study')).toContain('☗７七桂');
+    expect(read(28, 'hot')).toContain('７八の金と９九の香車');
+    expect(read(28, 'class')).toContain('どの二枚を狙いましたか');
+    expect(read(35, 'study', 'spicy')).toMatch(/☖２六角で飛車.*☗５三桂成.*☖５三玉/);
+    expect(read(35, 'class', 'spicy')).toContain('飛車を取られる筋にも注意');
+    expect(read(35, 'class', 'live')).not.toContain('飛車を取られる筋にも注意');
+  });
+  it('検討順は本譜と別案を混ぜず、合法手だけを読む', () => {
+    const forged = [...scores];
+    forged[34] = {
+      ...scores[34],
+      replyUsi: '5e5d',
+      reply: '☖５四歩',
+      bestLine: [scores[34].best, '5e5d'],
+    };
+    const body = studioDialogue(frames, forged, 35, 'study', 'spicy')
+      .map((l) => l.text)
+      .join('');
+    expect(body).toContain('☗５三桂成');
+    expect(body).not.toMatch(/☖５四歩|☖５三玉|本譜の難点/);
+  });
+  it('解析がない対局でも、先の手を参照せずに解説する', () => {
+    for (const role of ['study', 'hot', 'class'] as const)
+      for (const n of [2, 9, 15, 28, 35]) {
+        const fromHere = studioDialogue(frames.slice(0, n), [], n, role, 'live');
+        expect(studioDialogue(frames, [], n, role, 'live')).toEqual(fromHere);
+      }
+  });
+});

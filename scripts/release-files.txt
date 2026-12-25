@@ -54,6 +54,7 @@ shogi-cast.html
 src/analysis.ts
 src/app.ts
 src/audio.ts
+src/board-guide.ts
 src/broadcast.ts
 src/cartridge-png.ts
 src/codec.ts
@@ -73,6 +74,7 @@ src/pronunciation.ts
 src/review-timing.ts
 src/review-worker.ts
 src/review.ts
+src/role-script.ts
 src/samples.ts
 src/sanitizer.ts
 src/search-board.ts
@@ -88,6 +90,7 @@ src/voicevox.ts
 src/worker-loader.ts
 tests/core.test.ts
 tests/deep.test.ts
+tests/guide.test.ts
 tests/model-protocol.test.ts
 tests/play.test.ts
 tests/programme.test.ts

@@ -8,6 +8,7 @@ import {
   Square,
 } from 'tsshogi';
 import { ShogiBroadcastAudio } from './audio';
+import type { BoardGuide } from './board-guide';
 import { decodeCard, normalizeCard } from './codec';
 import { composePromptDialogue, composeResultDialogue, PERSONAS } from './commentary';
 import { PUBLIC_DOMAIN_SAMPLES } from './samples';
@@ -280,6 +281,7 @@ const COMPONENT_STYLES = `
   }
 
   .board-grid {
+    position:relative;
     display: grid;
     grid-template-columns: repeat(9, 1fr);
     grid-template-rows: repeat(9, minmax(0, 1fr));
@@ -288,6 +290,7 @@ const COMPONENT_STYLES = `
     border-left: 1.5px solid var(--_board-line);
   }
 
+  .guide-arrows { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:1; }
   .rank-coords {
     display: grid;
     grid-template-rows: repeat(9, 1fr);
@@ -561,18 +564,25 @@ export class ShogiCastElement extends BaseHTMLElement {
   #playInteractive = false;
   #waitingCell: string | null = null;
   #reviewFlip = false;
+  #guide?: BoardGuide;
 
   get #interactive(): boolean {
     return this.#review ? this.#playInteractive : !this.#solvedOutcome;
   }
 
-  showReviewPosition(sfen: string, lastMove: string | undefined, flip: boolean): void {
+  showReviewPosition(
+    sfen: string,
+    lastMove: string | undefined,
+    flip: boolean,
+    guide?: BoardGuide,
+  ): void {
     const pos = Position.newBySFEN(sfen);
     if (!pos) return;
     this.#clearTimers();
     this.#audio.stopSpeech();
     this.#review = true;
     this.#playInteractive = false;
+    this.#guide = guide;
     this.#reviewFlip = flip;
     this.#pos = pos;
     this.#selectedFrom = null;
@@ -588,6 +598,7 @@ export class ShogiCastElement extends BaseHTMLElement {
     // Play mode owns speech across board redraws (including an immediate AI reply).
     this.#review = true;
     this.#playInteractive = interactive;
+    this.#guide = undefined;
     this.#reviewFlip = flip;
     this.#pos = pos;
     this.#selectedFrom = null;
@@ -711,6 +722,7 @@ export class ShogiCastElement extends BaseHTMLElement {
 
   #resetToStart(autoSpeak = false): void {
     this.#review = false;
+    this.#guide = undefined;
     this.#waitingCell = null;
     this.#playInteractive = false;
     this.#clearTimers();
@@ -1014,6 +1026,88 @@ export class ShogiCastElement extends BaseHTMLElement {
     return bar;
   }
 
+  /** Toggle an analysis overlay without interrupting a spoken line. */
+  showGuide(guide?: BoardGuide) {
+    const grid = this.#shadow.querySelector('.board-grid');
+    if (!grid || !this.#review || this.#playInteractive) return;
+    this.#guide = guide;
+    grid.querySelector('.guide-arrows')?.remove();
+    if (!guide) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.classList.add('guide-arrows');
+    svg.setAttribute('viewBox', '0 0 900 900');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', guide.text);
+    const point = (usi: string) => {
+      const s = Square.newByUSI(usi)!;
+      return [
+        (this.#reviewFlip ? s.file : 10 - s.file) * 100 - 50,
+        (this.#reviewFlip ? 10 - s.rank : s.rank) * 100 - 50,
+      ];
+    };
+    const draw = (d: string, ink: string, width: number) => {
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      path.setAttribute('stroke', ink);
+      path.setAttribute('stroke-width', String(width));
+      svg.append(path);
+      return path;
+    };
+    for (const [start, end] of guide.arrows) {
+      const [x, y] = point(start),
+        [a, b] = point(end);
+      const len = Math.hypot(a - x, b - y);
+      if (!len) continue;
+      const u = (a - x) / len,
+        v = (b - y) / len;
+      const tipX = a - 29 * u,
+        tipY = b - 29 * v;
+      const d = [
+        'M',
+        x + 31 * u,
+        y + 31 * v,
+        'L',
+        tipX,
+        tipY,
+        'm',
+        -18 * u + 13 * v,
+        -18 * v - 13 * u,
+        'L',
+        tipX,
+        tipY,
+        'l',
+        -18 * u - 13 * v,
+        -18 * v + 13 * u,
+      ].join(' ');
+      draw(d, '#fff8e7', 15);
+      draw(
+        d,
+        guide.kind === 'guard' ||
+          (guide.kind === 'check' && guide.arrows.some(([from]) => from === end))
+          ? '#07655d'
+          : guide.kind === 'move'
+            ? '#2455a1'
+            : '#b12e20',
+        9,
+      );
+    }
+    for (const destination of [...(guide.escapes ?? []), ...(guide.blocks ?? [])]) {
+      const [x, y] = point(destination);
+      const d = ['M', x - 41, y - 41, 'h82v82h-82Z'].join(' ');
+      draw(d, '#fff8e7', 10);
+      draw(d, guide.escapes?.includes(destination) ? '#1756a2' : '#006444', 6).setAttribute(
+        'stroke-dasharray',
+        '15 12',
+      );
+    }
+    grid.append(svg);
+  }
+
   #render(): void {
     const root = this.#shadow.querySelector('.card-shell');
     if (!root) return;
@@ -1257,6 +1351,7 @@ export class ShogiCastElement extends BaseHTMLElement {
     boardMain.append(grid, rankCol);
     boardFrame.appendChild(boardMain);
     root.appendChild(boardFrame);
+    if (this.#guide) this.showGuide(this.#guide);
     if (previousCell && interactive)
       grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
 

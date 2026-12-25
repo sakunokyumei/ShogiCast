@@ -59,7 +59,7 @@ const embedBuild = await esbuild.build({
   target: ['es2022'],
 });
 
-const workerTsshogiPlugin = {
+const boardTsshogiPlugin = {
   name: 'worker-tsshogi-slim',
   setup(build) {
     build.onResolve({ filter: /^tsshogi$/ }, () => ({
@@ -92,7 +92,7 @@ const worker = await esbuild.build({
   bundle: true,
   minify: true,
   charset: 'utf8',
-  plugins: [workerTsshogiPlugin],
+  plugins: [boardTsshogiPlugin],
   write: false,
   format: 'iife',
   target: ['es2022'],
@@ -117,7 +117,8 @@ const appBuild = await esbuild.build({
   bundle: true,
   minify: true,
   charset: 'utf8',
-  plugins: [minifyCssPlugin],
+  // The studio bundle handles record imports. The player only needs the board and notation.
+  plugins: [minifyCssPlugin, boardTsshogiPlugin],
   metafile: true,
   format: 'esm',
   target: ['es2022'],
