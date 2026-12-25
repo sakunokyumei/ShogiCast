@@ -18,6 +18,7 @@ for (const path of [
   'LICENSE',
   'dist/tsshogi-LICENSE.txt',
   'dist/index.d.ts',
+  'dist/audio.d.ts',
   'scripts/cli.mjs',
   'dist/embed.min.js',
 ])
@@ -33,7 +34,11 @@ writeFileSync(
   join(cwd, 'consumer.mts'),
   `
 import {parseAndSanitizeGame,describeGame,transcript} from 'shogi-cast';
-import {analyse} from 'shogi-cast/embed';
+import {analyse, ShogiBroadcastAudio} from 'shogi-cast/embed';
+const audio = new ShogiBroadcastAudio();
+if (audio.rejectOnSpeechError !== false) throw Error('Unexpected opt-in to speech rejection');
+audio.rejectOnSpeechError = true;
+await audio.speakDialogue([]);
 const game=parseAndSanitizeGame('position startpos moves 7g7f');
 const lines:string=transcript(describeGame(game),[analyse(game.initialSfen,'7g7f')]);
 if(!lines.includes('７六歩')) throw Error(lines);

@@ -100,6 +100,8 @@ export class ShogiBroadcastAudio {
     };
   }
   onVoiceFallback?: () => void;
+  /** Stop and reject on a system speech error event. Defaults to continuing as in v1.5. */
+  rejectOnSpeechError = false;
   snapVolume?: () => number;
   configureVoice?: (utter: SpeechSynthesisUtterance, line: DialogueLine) => void;
   arrange?: (line: DialogueLine, previous?: DialogueLine) => DialogueLine;
@@ -394,7 +396,7 @@ export class ShogiBroadcastAudio {
   }
 
   /**
-   * Reads the lines in order. A system speech error rejects the promise.
+   * Reads the lines in order. See rejectOnSpeechError for system error events.
    * Explicit cancellation via stopSpeech() resolves normally.
    */
   async speakDialogue(
@@ -549,13 +551,14 @@ export class ShogiBroadcastAudio {
         if (lang === 'ja') this.configureVoice?.(utter, line);
         const finish = () => {
           utter.onend = utter.onerror = null;
-          this.#finishUtterance = undefined;
+          if (this.#finishUtterance === finish) this.#finishUtterance = undefined;
           resolve();
         };
         this.#finishUtterance = finish;
         utter.onend = finish;
         utter.onerror = () => {
-          if (this.#speakingId === sessionId) reject(new Error('音声合成に失敗しました'));
+          if (this.rejectOnSpeechError && this.#speakingId === sessionId)
+            reject(new Error('音声合成に失敗しました'));
           finish();
         };
         try {
