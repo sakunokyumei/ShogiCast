@@ -1,6 +1,6 @@
 {
   "name": "shogi-cast",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "棋譜の全手解説、将棋実況、見どころ抽出、次の一手カードをローカルで使えるWeb ComponentとCLI",
   "author": "sakunokyumei",
   "license": "MIT",
@@ -66,7 +66,7 @@
     "size": "node scripts/build.mjs --analyze",
     "lint": "biome check src tests scripts",
     "format": "biome check --write src tests scripts",
-    "test": "vitest run",
+    "test": "vitest run --dir tests",
     "typecheck": "tsc --noEmit",
     "serve": "node scripts/serve.mjs",
     "model:server": "node scripts/model-server.mjs",

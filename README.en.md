@@ -43,7 +43,7 @@ Broadcast playback waits for speech to finish on untimed moves, even at fast pla
 
 ## Web Component & SDK
 
-When using `ShogiBroadcastAudio` directly, await `ready('ja')` to check voice availability and handle rejected `speakDialogue()` promises for system synthesis failures. Calling `stopSpeech()` intentionally ends playback without an error.
+When using `ShogiBroadcastAudio` directly, call `await audio.ready('ja')` to check voice availability. By default, a system speech error event advances to the next line, as in v1.5.0. To stop on these errors as the app does, set `audio.rejectOnSpeechError = true` and handle rejections from `speakDialogue()`. Calling `stopSpeech()` ends playback without an error.
 
 ```html
 <script type="module" src="./embed.min.js"></script>

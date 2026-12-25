@@ -23,6 +23,7 @@ registerShogiCastElement();
 export function initStudioApp(): void {
   const player = document.getElementById('main-card-player') as ShogiCastElement | null;
   if (!player) return;
+  player.audioEngine.rejectOnSpeechError = true;
 
   let currentLang: Language = 'ja';
   let currentTimeline: SanitizedGameTimeline | null = null;

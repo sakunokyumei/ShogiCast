@@ -88,6 +88,7 @@ src/video-exporter.ts
 src/voice-settings.ts
 src/voicevox.ts
 src/worker-loader.ts
+tests/audio.test.ts
 tests/core.test.ts
 tests/deep.test.ts
 tests/guide.test.ts

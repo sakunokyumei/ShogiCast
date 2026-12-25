@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
+**4つの実況解説と音声体験の刷新**
+
+「実況の声」を開き、同じ局面を4番組の声で聴き比べられます。端末によって利用できる声や読み方は異なります。音声モデルや録音は同梱していません。
+
 ### Added
 
 - 番組ごとの端末音声の配役、速度・高さ・音量、駒音と間の調整、一人解説と掛け合いの選択。横歩取りの35手目を試聴できます。
@@ -15,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - 大盤解説は具体的な狙いと危険、控室検討は本譜と別案の区別、熱血実況は攻防の強弱、将棋教室は復習と局面ごとの理由を重視しました。
-- SDK の `ShogiBroadcastAudio.ready()` で音声の準備を待てます。端末の合成エラーでは `speakDialogue()` が失敗を通知します。利用側で Promise の拒否を処理してください。
+- SDK の `ShogiBroadcastAudio.ready()` で音声の準備を待てます。端末音声のエラーイベントは従来どおり次の台詞へ進みます。`audio.rejectOnSpeechError = true` を指定すると、読み上げを中断し、`speakDialogue()` の Promise を拒否します。
 
 ### Fixed
 
@@ -199,6 +205,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
 - Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
 
+[1.6.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.5.0...v1.6.0
 [1.0.2]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/sakunokyumei/ShogiCast/releases/tag/v1.0.0
