@@ -763,10 +763,15 @@ export class ShogiCastElement extends BaseHTMLElement {
 
   async #speakCurrentLines(): Promise<void> {
     this.#setCustomState('speaking', true);
-    await this.#audio.speakDialogue(this.#lines, this.langMode, (idx) => {
-      this.#speakingLineIdx = idx;
-      this.#updateSpeakingHighlight();
-    });
+    await this.#audio
+      .speakDialogue(this.#lines, this.langMode, (idx) => {
+        this.#speakingLineIdx = idx;
+        this.#updateSpeakingHighlight();
+      })
+      .catch(() => {
+        this.#speakingLineIdx = -1;
+        this.#updateSpeakingHighlight();
+      });
     this.#setCustomState('speaking', false);
   }
 
@@ -1411,8 +1416,8 @@ export class ShogiCastElement extends BaseHTMLElement {
     speakBtn.type = 'button';
     speakBtn.className = 'ctrl-btn';
     speakBtn.textContent = lang === 'en' ? '🔊 Play Voice' : '🔊 解説を聴く';
-    speakBtn.addEventListener('click', () => {
-      if (!this.#audio.hasVoice(lang)) {
+    speakBtn.addEventListener('click', async () => {
+      if (!(await this.#audio.ready(lang))) {
         speakBtn.textContent =
           lang === 'en' ? 'No local English voice' : '端末の日本語音声が見つかりません';
         return;

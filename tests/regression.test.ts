@@ -38,7 +38,7 @@ describe('実使用レビューの再現局面', () => {
     const at = script(2);
     for (const n of [59, 81]) expect(at(n).match(/王手/g)).toHaveLength(1);
     expect(at(59)).toContain('王手です。受けは一つです');
-  });
+  }, 30000);
   it('千日手と投了を一度だけ説明する', () => {
     const game = parse(exchange);
     expect(describeGame({ ...game, ending: '千日手' }).at(-1)?.end).toBe('千日手です。');

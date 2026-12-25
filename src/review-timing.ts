@@ -10,6 +10,7 @@ export function quietOpening(
 ) {
   return (
     hirate &&
+    ply > 1 &&
     ply <= 16 &&
     (ply <= 8 || nextElapsedMs < 15000) &&
     !frame.end &&
@@ -25,7 +26,7 @@ export function quietOpening(
 
 export function broadcastTiming(
   nextElapsedMs: number | undefined,
-  forcedReply: boolean,
+  _forcedReply: boolean,
   quiet: boolean,
   readingMs: number,
   speed: number,
@@ -33,8 +34,14 @@ export function broadcastTiming(
   if (nextElapsedMs !== undefined)
     return { delay: nextElapsedMs, canInterrupt: true, recorded: true };
   if (quiet) return { delay: Math.max(500, 1150 / speed), canInterrupt: false, recorded: false };
-  const delay = forcedReply ? Math.max(800, 2800 / speed) : Math.max(1200, readingMs / speed);
-  return { delay, canInterrupt: forcedReply, recorded: false };
+  const delay = Math.max(1200, readingMs / speed);
+  return { delay, canInterrupt: false, recorded: false };
+}
+
+export function speechWindow(remainingMs: number, fullMs: number) {
+  if (remainingMs < 1500) return 'silent';
+  if (remainingMs < 3500) return 'move';
+  return remainingMs < fullMs ? 'brief' : 'full';
 }
 
 export function moveTimeLabel(ms?: number) {

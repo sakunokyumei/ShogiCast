@@ -9,6 +9,7 @@ import { parseAndSanitizeGame as parse } from './sanitizer';
 import { callback, profile, remember } from './story';
 import { drawScene, movie, paper, report, sceneSteps } from './studio-media';
 import type { DialogueLine, SanitizedGameTimeline as Game } from './types';
+import { setupVoices } from './voice-settings';
 
 interface Session {
   game: Game;
@@ -665,7 +666,7 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
   switchTo(resume ? 1 : 0);
   dialog.showModal();
 }
-const studio = { parse, init, remember, callback, verified, open };
+const studio = { analyse, setupVoices, parse, init, remember, callback, verified, open };
 declare global {
   interface Window {
     storyStudio: typeof studio;

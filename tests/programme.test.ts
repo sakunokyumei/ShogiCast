@@ -63,8 +63,8 @@ describe('創作棋譜の通し実況', () => {
       if (id === 1) {
         expect(text[25]).toContain('８四の飛車');
         expect(text[25]).toContain('６六の角');
-        expect(text[41]).toContain('追っていた飛車');
-        expect(text[41]).toContain(frames[41].explanation);
+        expect(text[41]).toContain('後手の飛車が先手の飛車');
+        expect(text[41]).toContain('７五の角');
         expect(
           studioDialogue(frames, scores, 26, 'tv', 'calm').every((line) => !line.delivery),
         ).toBe(true);

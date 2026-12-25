@@ -225,7 +225,7 @@ try {
   await timed.getByText('AI解析 36 / 36', { exact: true }).waitFor();
   await timed.uncheck('#review-voice');
   await timed.click('#review-play');
-  assert.equal(await timed.locator('#review-caption p').count(), 0);
+  assert.match(await timed.innerText('#review-caption'), /1手目.*角道/);
   await timed.click('#review-play');
   assert.match(await timed.innerText('#review-caption'), /角道/);
 
@@ -248,6 +248,9 @@ try {
   await timed.locator('#review-list button').nth(14).click();
   assert.equal(await timed.innerText('#review-move-time'), '消費時間 41秒');
   await timed.click('#review-play');
+  assert.equal(await timed.innerText('#review-caption-status'), '短縮中 · 指し手のみ');
+  assert.equal(await timed.locator('#review-caption p').count(), 1);
+  assert.doesNotMatch(await timed.innerText('#review-caption'), /横歩/);
   await timed
     .locator('#review-caption')
     .getByText(/おっと、指しました。16手目/)

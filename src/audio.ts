@@ -100,6 +100,10 @@ export class ShogiBroadcastAudio {
     };
   }
   onVoiceFallback?: () => void;
+  snapVolume?: () => number;
+  configureVoice?: (utter: SpeechSynthesisUtterance, line: DialogueLine) => void;
+  arrange?: (line: DialogueLine, previous?: DialogueLine) => DialogueLine;
+  omitPly?: () => boolean;
 
   useVoicevox(pair: Pair) {
     this.clearNext();
@@ -167,7 +171,7 @@ export class ShogiBroadcastAudio {
 
     const now = ctx.currentTime;
     const master = ctx.createGain();
-    master.gain.setValueAtTime(strong ? 0.55 : 0.4, now);
+    master.gain.setValueAtTime((strong ? 0.55 : 0.4) * (this.snapVolume?.() ?? 1), now);
     master.connect(ctx.destination);
     if (this.#recordDest) master.connect(this.#recordDest);
 
@@ -232,6 +236,9 @@ export class ShogiBroadcastAudio {
     osc.stop(now + 0.09);
   }
 
+  get speakingNow() {
+    return !!this.#finishUtterance || !!this.#activeAudioSource;
+  }
   stopSpeech(): void {
     this.#speakingId++;
     this.#request?.abort();
@@ -319,17 +326,22 @@ export class ShogiBroadcastAudio {
     return (this.#tier !== 'os-neural' && lang === 'ja') || !!this.#pickOsVoices(lang).commentator;
   }
 
-  #waitForOsVoices(): Promise<void> {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return Promise.resolve();
-    if (window.speechSynthesis.getVoices().length > 0) return Promise.resolve();
+  async ready(lang: Language): Promise<boolean> {
+    if (this.hasVoice(lang)) return true;
+    if (typeof window === 'undefined' || !window.speechSynthesis) return false;
+    const synth = window.speechSynthesis;
     return new Promise((resolve) => {
+      const check = () => {
+        if (this.hasVoice(lang)) done();
+      };
       const done = () => {
         clearTimeout(timer);
-        window.speechSynthesis.removeEventListener?.('voiceschanged', done);
-        resolve();
+        synth.removeEventListener?.('voiceschanged', check);
+        resolve(this.hasVoice(lang));
       };
-      const timer = window.setTimeout(done, 400);
-      window.speechSynthesis.addEventListener?.('voiceschanged', done, { once: true });
+      const timer = window.setTimeout(done, 1800);
+      synth.addEventListener?.('voiceschanged', check);
+      check();
     });
   }
 
@@ -382,7 +394,8 @@ export class ShogiBroadcastAudio {
   }
 
   /**
-   * Speaks a TV-style multi-line dialogue between Commentator and Listener.
+   * Reads the lines in order. A system speech error rejects the promise.
+   * Explicit cancellation via stopSpeech() resolves normally.
    */
   async speakDialogue(
     lines: DialogueLine[],
@@ -396,25 +409,10 @@ export class ShogiBroadcastAudio {
     const sessionId = ++this.#speakingId;
     const canSpeak = () => this.#speakingId === sessionId && (canStartLine?.() ?? true);
     const localStudio = this.localStudio && lang === 'ja';
-    // The local studio handles laughter and the following phrase in one utterance.
-    const parts = lines.flatMap((line, index) => {
-      if (localStudio) return [{ line, index }];
-      const text = line.speechText ?? line.text;
-      const laugh = line.delivery === 'laugh' && /^(あははっ！|ははっ。|ふふっ。)\s*/.exec(text);
-      if (!laugh) return [{ line, index }];
-      return [
-        { line: { ...line, speechText: laugh[1].replace('っ', '') }, index },
-        {
-          line: {
-            ...line,
-            delivery: undefined,
-            speechText: text.slice(laugh[0].length),
-            pauseMs: 150,
-          },
-          index,
-        },
-      ];
-    });
+    const parts = lines.map((line, index) => ({
+      line: lang === 'ja' && this.arrange ? this.arrange(line, lines[index - 1]) : line,
+      index,
+    }));
 
     let start = 0;
     if (localStudio || (this.#tier === 'kokoro-ai' && this.#kokoroInstance && lang === 'ja')) {
@@ -473,7 +471,10 @@ export class ShogiBroadcastAudio {
               src.connect(ctx.destination);
               if (!localStudio && this.#recordDest) src.connect(this.#recordDest);
               this.#activeAudioSource = src;
-              src.onended = () => resolve();
+              src.onended = () => {
+                if (this.#activeAudioSource === src) this.#activeAudioSource = null;
+                resolve();
+              };
               src.start();
             });
           } catch {
@@ -495,7 +496,7 @@ export class ShogiBroadcastAudio {
     // Tier 1: Instant 0MB OS Neural TTS with dual-persona pitch/rate separation
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
-    await this.#waitForOsVoices();
+    await this.ready(lang);
     if (!canSpeak()) return;
 
     const { commentator, listener } = this.#pickOsVoices(lang);
@@ -512,9 +513,12 @@ export class ShogiBroadcastAudio {
       if (!canSpeak()) return;
       onLineChange?.(index);
       const rawText = line.speechText ?? line.text;
-      const textToRead = lang === 'ja' ? smoothSpokenProsody(rawText) : rawText;
+      const textToRead =
+        lang === 'ja'
+          ? smoothSpokenProsody(rawText).replace(/^(ふふっ|ははっ|あははっ)[。！]\s*/, '$1、')
+          : rawText;
 
-      await new Promise<void>((resolve) => {
+      await new Promise<void>((resolve, reject) => {
         const utter = new SpeechSynthesisUtterance(textToRead);
         utter.lang = lang === 'en' ? 'en-US' : 'ja-JP';
         if (line.role === 'listener') {
@@ -542,14 +546,24 @@ export class ShogiBroadcastAudio {
           utter.volume = 0.92;
           utter.rate = 0.93;
         }
+        if (lang === 'ja') this.configureVoice?.(utter, line);
         const finish = () => {
           utter.onend = utter.onerror = null;
           this.#finishUtterance = undefined;
           resolve();
         };
         this.#finishUtterance = finish;
-        utter.onend = utter.onerror = finish;
-        window.speechSynthesis.speak(utter);
+        utter.onend = finish;
+        utter.onerror = () => {
+          if (this.#speakingId === sessionId) reject(new Error('音声合成に失敗しました'));
+          finish();
+        };
+        try {
+          window.speechSynthesis.speak(utter);
+        } catch (e) {
+          reject(e);
+          finish();
+        }
       });
     }
 

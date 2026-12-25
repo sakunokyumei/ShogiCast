@@ -1,4 +1,5 @@
 import { formatMove, Position } from 'tsshogi';
+import { describeGame } from './broadcast';
 import {
   drawBroadcastBoardCanvas,
   extractTokenFromPng,
@@ -13,9 +14,9 @@ import { listLegalMoves, suggestAlternativeLine } from './moves';
 import { createPlay } from './play';
 import { createReview } from './review';
 import { PRACTICE_GAMES, PUBLIC_DOMAIN_SAMPLES } from './samples';
+import { studioDialogue } from './studio-dialogue';
 import type { Language, NextMoveCard, PersonaId, SanitizedGameTimeline } from './types';
 import { exportTeaserVideoBlob } from './video-exporter';
-import { setupVoices } from './voice-settings';
 
 registerShogiCastElement();
 
@@ -244,9 +245,20 @@ export function initStudioApp(): void {
     intlBtn.setAttribute('aria-pressed', player.intlPieces ? 'true' : 'false');
   });
 
-  const voices = setupVoices(player.audioEngine, review.pause, showToast, {
+  const voices = window.storyStudio.setupVoices(player.audioEngine, review.pause, showToast, {
     openModels: () => modelsUi.open(),
     onVoiceOverride: () => modelsUi.onExternalVoiceSelected(),
+    sample: (role, tone) => {
+      const studio = window.storyStudio;
+      const frames = describeGame(studio.parse(PRACTICE_GAMES[0].record));
+      return studioDialogue(
+        frames,
+        frames.map((f, i) => (i === 34 ? studio.analyse(f.sfenBefore!, f.usi) : undefined)),
+        35,
+        role,
+        tone,
+      );
+    },
   });
   const play = createPlay(player, modelHub, {
     onReviewGame: openTimelineForReview,

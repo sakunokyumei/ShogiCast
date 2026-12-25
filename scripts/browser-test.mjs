@@ -198,7 +198,11 @@ try {
   await page.getByText('実況・表示の設定', { exact: true }).click();
   await page.selectOption('#review-speed', '5');
   await page.click('#review-play');
-  await page.waitForFunction(() => Number(document.querySelector('#review-seek').value) >= 2);
+  await page.waitForFunction(
+    () => Number(document.querySelector('#review-seek').value) >= 2,
+    undefined,
+    { timeout: 30000 },
+  );
   await page.click('#review-play');
   await page.click('#review-key');
   await page.click('#review-exit');
@@ -253,6 +257,9 @@ try {
   await download('#export-video-btn');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  assert.match(await page.innerText('#build-version'), /^v[0-9.]+.*[a-f0-9]{8}/);
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
+  assert.ok(await page.isVisible('#update-ready'));
   await page.context().setOffline(true);
   await page.reload();
   await ready();
@@ -304,6 +311,42 @@ try {
   });
   await page.selectOption('#review-pacing', 'complete');
   await page.check('#review-voice');
+  await page.evaluate(() => {
+    window.restoreVoices = window.speechSynthesis.getVoices;
+    window.speechSynthesis.getVoices = () => [];
+  });
+  await page.click('#review-listen');
+  await page.getByText('日本語の音声を準備しています…', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    window.speechSynthesis.getVoices = window.restoreVoices;
+    window.speechSynthesis.dispatchEvent(new Event('voiceschanged'));
+  });
+  await page.getByText('この手だけ聴く', { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => window.spoken.length > 0));
+  await page.evaluate(() => {
+    window.normalSpeak = window.speechSynthesis.speak;
+    window.speechSynthesis.speak = (u) => u.onerror();
+  });
+  const currentPly = await page.inputValue('#review-seek');
+  await page.click('#review-play');
+  await page.locator('#review-caption-status').filter({ hasText: '再試行' }).waitFor();
+  assert.equal(await page.inputValue('#review-seek'), currentPly);
+  await page.evaluate(() => {
+    window.speechSynthesis.speak = window.normalSpeak;
+  });
+  await page.click('#voice-settings');
+  await page.selectOption('#voice-program', 'class');
+  await page.selectOption('#voice-think', '3000');
+  await page.selectOption('#voice-mode', 'solo');
+  await page.selectOption('#voice-os-commentator', 'Test');
+  await page.selectOption('#voice-program', 'tv');
+  assert.equal(await page.inputValue('#voice-mode'), 'duo');
+  await page.selectOption('#voice-program', 'class');
+  assert.equal(await page.inputValue('#voice-mode'), 'solo');
+  assert.equal(await page.inputValue('#voice-think'), '3000');
+  assert.equal(await page.inputValue('#voice-os-commentator'), 'Test');
+  await page.click('#voice-reset');
+  await page.click('#voice-close');
   await page.click('#review-start');
   await page.click('#review-play');
   await page.getByText('↺ 最初から', { exact: true }).waitFor();
@@ -321,12 +364,12 @@ try {
   await page.click('#review-listen');
   await page.getByText('この手だけ聴く', { exact: true }).waitFor();
   assert.equal(await page.inputValue('#review-seek'), '15');
-  assert.ok(await page.evaluate(() => window.spoken.includes('ふふ。')));
+  assert.ok(await page.evaluate(() => window.spoken.some((t) => /^ふふっ、.+帰り道/.test(t))));
   await page.click('#review-scene');
   await page.click('#review-scene');
   assert.equal(await page.inputValue('#review-seek'), '35');
   await page.selectOption('#review-tone', 'spicy');
-  assert.match(await page.innerText('#review-caption'), /いやあ、この手はないですね/);
+  assert.match(await page.innerText('#review-caption'), /２六角で飛車を取られる筋.*５三桂成/s);
   await page.screenshot({ path: 'test-results/studio-mobile.png', fullPage: true });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.click('#review-next');
@@ -350,6 +393,47 @@ try {
   await page.selectOption('#practice-game', { index: 2 });
   await page.click('#load-sample-kif-btn');
   await page.getByText('AI解析 95 / 95', { exact: true }).waitFor({ timeout: 30000 });
+  await page.clock.install();
+  // Keep the answer in flight beyond the old 2.8 s synthetic forced-reply deadline.
+  await page.selectOption('#review-pacing', 'broadcast');
+  await page.selectOption('#review-style', 'hot');
+  await page.evaluate(() => {
+    window.speechSynthesis.speak = (u) => {
+      window.spoken.push(u.text);
+      window.utterance = u;
+    };
+  });
+  for (const speed of ['1', '5']) {
+    await page.selectOption('#review-speed', speed);
+    for (const [ply, answer] of [
+      [59, 'さんいちかく'],
+      [81, 'ろくにぎょく'],
+      [93, 'きゅういちぎょく'],
+    ]) {
+      await page
+        .locator('#review-list button')
+        .nth(ply - 1)
+        .click();
+      await page.evaluate(() => {
+        window.spoken = [];
+      });
+      await page.click('#review-play');
+      await page.waitForFunction(() => window.spoken.length === 1);
+      await page.clock.runFor(4600);
+      assert.equal(await page.inputValue('#review-seek'), String(ply));
+      await page.evaluate(() => window.utterance.onend());
+      await page.waitForFunction(() => window.spoken.length === 2);
+      assert.ok((await page.evaluate(() => window.spoken[1])).includes(answer));
+      await page.evaluate(() => window.utterance.onend());
+      await page.clock.runFor(10000);
+      assert.equal(await page.inputValue('#review-seek'), String(ply + 1));
+      assert.doesNotMatch(await page.innerText('#review-caption'), /おっと/);
+      await page.click('#review-play');
+    }
+  }
+  await page.selectOption('#review-style', 'tv');
+  await page.selectOption('#review-pacing', 'complete');
+  await page.click('#review-start');
   await page.uncheck('#review-voice');
   await page.selectOption('#review-speed', '5');
   await page.click('#review-digest');

@@ -431,6 +431,11 @@
     #voice-dialog::backdrop, #model-dialog::backdrop { background:#13203185; }
     #voice-dialog p, #model-dialog p { font-size:.85rem; }
     #voice-dialog select, #model-dialog select, #model-dialog input { margin:4px 0 12px; width:100%; font:inherit; font-size:.85rem; padding:8px 10px; border-radius:8px; border:1px solid var(--page-border); background:var(--page-bg); color:var(--page-fg); }
+    #voice-profiles { font-size:.86rem; border-block:1px solid var(--page-border); padding:12px 0; }
+    #voice-profiles label { display:block; min-width:0; }
+    #voice-profiles input[type=range] { display:block; width:100%; }
+    #voice-profiles .voice-row { display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:10px; }
+    #voice-profiles output { float:right; font-variant-numeric:tabular-nums; }
     #voice-dialog details { margin-top:18px; font-size:.8rem; }
     #voice-dialog summary { font-size:.8rem; }
     .review-model-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; font-size:.78rem; }
@@ -560,6 +565,7 @@
       <button type="button" id="toggle-lang-btn" class="pill-btn">カードを英語表示</button>
     </div>
   </header>
+  <button class="pill-btn" hidden id="update-ready">新版があります。再読み込みして更新</button>
   <p id="voice-credit" hidden></p>
   <nav class="mode-tabs" role="tablist" aria-label="モード切替">
     <button type="button" id="tab-play" class="mode-tab" role="tab" aria-selected="true" data-mode="play">対局する</button>
@@ -586,10 +592,25 @@
       <button id="voice-os" class="action-btn">端末の声に戻す</button>
     </div>
     <p id="voice-help">Windowsでは「NaturalVoice.cmd」でSupertonic 3、「VOICEVOX.cmd」でVOICEVOXを起動できます。接続時はこのPCのVOICEVOXに読み上げ用の台詞を渡します。</p>
+    <section id="voice-profiles">
+      <label>番組別の設定<select id="voice-program"></select></label>
+      <div class="voice-row">
+        <label>話者構成<select id="voice-mode"><option value="duo">掛け合い</option><option value="solo">一人解説</option></select></label>
+        <label>連続再生の手数<select id="voice-ply"><option value="all">毎回読む</option><option value="first">初手のみ</option></select></label>
+      </div>
+      <div id="voice-standard"></div>
+      <div id="voice-spacing" class="voice-row"></div>
+      <label id="voice-question">教室で答えを待つ時間<select id="voice-think">
+        <option value="0">なし</option><option value="1200">1.2秒</option><option value="3000">3秒</option><option value="5000">5秒</option>
+      </select></label>
+      <p>変更は番組ごとにこの端末に保存します。辛口は解析で危険な筋を確認できた場面に限ります。要点実況は口調固定です。</p>
+      <label>横歩取り35手目で試す口調<select id="voice-tone"><option value="spicy">辛口</option><option value="live">笑いあり</option><option value="calm">落ち着いた解説</option></select></label>
+      <button class="action-btn primary" id="voice-preview">掛け合いを試聴</button>
+      <button class="pill-btn" id="voice-reset">この番組を初期設定に戻す</button>
+    </section>
     <div id="voice-roles" hidden>
       <label>解説役<select id="voice-commentator"></select></label>
       <label>聞き手<select id="voice-listener"></select></label>
-      <button class="action-btn primary" id="voice-preview">掛け合いを試聴</button>
       <p id="voice-cast"></p>
     </div>
     <p><button type="button" id="voice-open-models" class="pill-btn">ローカルモデルの音声を設定…</button></p>
@@ -910,6 +931,7 @@
   </main>
 
   <footer>
+    <span id="build-version">v1.5.0 · ca6a8281</span> ・
     <a href="./LICENSE.txt">MIT License</a> ・ <a href="./tsshogi-LICENSE.txt">tsshogi</a> ｜ PNGをドロップするとカードを復元できます
   </footer>
 
@@ -917,6 +939,13 @@
   <script type="module" src="./app.min.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      const update = document.getElementById('update-ready');
+      let controlled = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (controlled) update.hidden = false;
+        controlled = true;
+      });
+      update.onclick = () => location.reload();
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
   </script>

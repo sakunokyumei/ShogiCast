@@ -4,7 +4,7 @@ import { bestMoveRationale, commentary, describeGame } from '../src/broadcast';
 import { toSpokenShogiJapanese } from '../src/pronunciation';
 import { SAMPLE_KIF_FOR_STUDIO } from '../src/samples';
 import { parseAndSanitizeGame } from '../src/sanitizer';
-import { studioDialogue } from '../src/studio-dialogue';
+import { briefCommentary, studioDialogue } from '../src/studio-dialogue';
 
 const game = parseAndSanitizeGame(SAMPLE_KIF_FOR_STUDIO);
 const frames = describeGame(game);
@@ -17,13 +17,8 @@ const transcript = (n: number) =>
 
 describe('実況の掛け合い', () => {
   it('grounds a joke in the side pawn capture, and spaces laughs apart', () => {
-    expect(transcript(15)).toContain('飛車は無事に帰れます');
-    expect(at(15).map((l) => l.role)).toEqual([
-      'listener',
-      'commentator',
-      'listener',
-      'commentator',
-    ]);
+    expect(transcript(15)).toContain('３二の金にも当てました');
+    expect(at(15).map((l) => l.role)).toEqual(['listener', 'commentator']);
     const laughs = frames
       .map((_, i) => i + 1)
       .filter((n) => at(n).some((l) => l.delivery === 'laugh'));
@@ -33,8 +28,8 @@ describe('実況の掛け合い', () => {
     expect(transcript(28)).toContain('両取りをかけた駒');
   });
   it('backs up a rebuke with a legal rook capture and responds to the actual next move', () => {
-    expect(transcript(35)).toContain('いやあ、この手はないですね。');
-    expect(transcript(35)).toContain(scores[34].reply + 'で飛車を取られて');
+    expect(transcript(35)).toContain('すぐには取り返せません。');
+    expect(transcript(35)).toContain(scores[34].reply + 'で飛車を取られる筋');
     expect(transcript(35)).toContain(scores[34].bestText);
     expect(transcript(36)).toContain('飛車を取らなかった');
     expect(transcript(36)).toContain('記録はここまで');
@@ -175,13 +170,18 @@ describe('解説役の着眼点', () => {
     studioDialogue(frames, scores, n, role, tone)
       .map((l) => l.text)
       .join('');
+  it('控室の初手は短縮しても角道と候補の目的を伝え、手番を重複させない', () => {
+    const line = briefCommentary(frames[0], 1, 'study', scores[0], frames);
+    expect(line.text).toMatch(/角道.*☖６二銀.*玉を支える/);
+    expect(line.speechText?.match(/後手/g)).toHaveLength(1);
+  });
   it('同じ両取りで応手、勢い、手筋の問いを分ける', () => {
     expect(read(28, 'study')).toContain('☗７七桂');
     expect(read(28, 'hot')).toContain('７八の金と９九の香車');
     expect(read(28, 'class')).toContain('どの二枚を狙いましたか');
     expect(read(35, 'study', 'spicy')).toMatch(/☖２六角で飛車.*☗５三桂成.*☖５三玉/);
-    expect(read(35, 'class', 'spicy')).toContain('飛車を取られる筋にも注意');
-    expect(read(35, 'class', 'live')).not.toContain('飛車を取られる筋にも注意');
+    expect(read(35, 'class', 'spicy')).toContain('金と銀の両取りでも、自分の飛車は安全ですか？');
+    expect(read(35, 'class', 'live')).not.toContain('金と銀の両取りでも、自分の飛車は安全ですか？');
   });
   it('検討順は本譜と別案を混ぜず、合法手だけを読む', () => {
     const forged = [...scores];
