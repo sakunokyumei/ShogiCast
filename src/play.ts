@@ -15,8 +15,8 @@ import {
 } from './play-state';
 import { toSpokenShogiJapanese } from './pronunciation';
 
-import { studioDialogue } from './studio-dialogue';
-import type { DialogueLine, SanitizedGameTimeline } from './types';
+import { briefCommentary, studioDialogue, type Tone } from './studio-dialogue';
+import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
 
 type OpponentMode = 'ai' | 'pvp';
@@ -37,7 +37,10 @@ export function createPlay(
   player: ShogiCastElement,
   hub: ModelHub,
   hooks: {
-    onReviewGame: (timeline: SanitizedGameTimeline) => void;
+    onReviewGame: (
+      timeline: SanitizedGameTimeline,
+      preset: { persona: PersonaId; tone: Tone },
+    ) => void;
     openModels: () => void;
     notify: (msg: string) => void;
   },
@@ -59,6 +62,9 @@ export function createPlay(
   const openModelsBtn = byId<HTMLButtonElement>('open-models');
   const movesEl = byId('moves');
   const commentaryMode = byId<HTMLSelectElement>('commentary');
+  const style = byId<HTMLSelectElement>('style');
+  const tone = byId<HTMLSelectElement>('tone');
+  style.value = player.cardData.persona;
   const caption = byId('caption');
   const audio = player.audioEngine;
 
@@ -280,7 +286,11 @@ export function createPlay(
     caption.hidden = mode === 'off';
     caption.replaceChildren();
     if (mode === 'off') return;
-    const lines = studioDialogue(frames, [], frames.length, player.cardData.persona, 'live');
+    const role = style.value as PersonaId;
+    const lines =
+      mode.startsWith('brief') && frames.length
+        ? [briefCommentary(frames.at(-1)!, frames.length, role, undefined, frames)]
+        : studioDialogue(frames, [], frames.length, role, tone.value as Tone);
     if (!lines.length) {
       caption.textContent = '着手すると、直前の一手を解説します。';
       return;
@@ -293,7 +303,7 @@ export function createPlay(
       paragraph.append(label, line.text);
       caption.append(paragraph);
     }
-    if (speak && mode === 'audio') {
+    if (speak && mode.endsWith('audio')) {
       if (!audio.hasVoice('ja')) {
         hooks.notify('日本語の音声が見つかりません。字幕で実況します。');
         return;
@@ -545,7 +555,7 @@ export function createPlay(
       timeline.ending = '投了';
       timeline.winner = state.winner;
     } else if (state.status === 'repetition') timeline.ending = '千日手';
-    hooks.onReviewGame(timeline);
+    hooks.onReviewGame(timeline, { persona: style.value as PersonaId, tone: tone.value as Tone });
   };
 
   openModelsBtn.onclick = hooks.openModels;
@@ -561,10 +571,13 @@ export function createPlay(
     }
   };
 
-  commentaryMode.onchange = () => {
-    stopCommentary();
-    renderCommentary();
-  };
+  for (const select of [commentaryMode, style, tone])
+    select.onchange = () => {
+      tone.disabled = commentaryMode.value.startsWith('brief') || commentaryMode.value === 'off';
+      style.disabled = commentaryMode.value === 'off';
+      stopCommentary();
+      renderCommentary();
+    };
   let previousSide = sideSel.value;
   sideSel.onchange = () => {
     if (!allowRestart()) {

@@ -13,9 +13,10 @@ import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
 import { type ModelHub, remoteAnalyze, remoteCommentary, remoteDeepSearch } from './model-client';
 import { isHirate } from './opening';
+import { toSpokenShogiJapanese } from './pronunciation';
 import { broadcastTiming, countdownLabel, moveTimeLabel, quietOpening } from './review-timing';
-import { studioDialogue, type Tone } from './studio-dialogue';
-import { transcript } from './transcript';
+import { briefCommentary, studioDialogue, type Tone } from './studio-dialogue';
+import { bridgeScenes, transcript } from './transcript';
 import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
 
@@ -34,12 +35,19 @@ export function createReview(
     voice = el<HTMLInputElement>('voice');
   const flip = el<HTMLInputElement>('flip'),
     style = el<HTMLSelectElement>('style');
+  let selectedRole = false;
   const tone = el<HTMLSelectElement>('tone'),
     listen = el<HTMLButtonElement>('listen');
   const digest = el<HTMLButtonElement>('digest');
   let programme: number[] | undefined;
   const scene = el<HTMLButtonElement>('scene');
   const pacing = el<HTMLSelectElement>('pacing');
+  const diagram = el('diagram');
+  const guideButton = el<HTMLButtonElement>('guide');
+  const beforeButton = el<HTMLButtonElement>('before');
+  const evidence = el('evidence');
+  let drawGuide = true;
+  let beforeMove = false;
   const skip = el('skip');
   const cap = el<HTMLSelectElement>('cap');
   skip.onclick = () => show(n + 1, playing);
@@ -60,6 +68,34 @@ export function createReview(
     timer = 0,
     previous = 0;
   let clockUpdate = 0;
+  let captionTimer = 0;
+  const cancelFollow = () => clearTimeout(captionTimer);
+  const captionBox = el('caption');
+  for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown'])
+    captionBox.addEventListener(event, cancelFollow, { passive: true });
+  function followCaptions(ms: number) {
+    cancelFollow();
+    if (
+      ms < 1800 ||
+      captionBox.scrollHeight <= captionBox.clientHeight ||
+      matchMedia('(prefers-reduced-motion:reduce)').matches
+    )
+      return;
+    const id = epoch;
+    const pages =
+      1 +
+      Math.ceil(
+        (captionBox.scrollHeight - captionBox.clientHeight) /
+          Math.max(1, captionBox.clientHeight - 24),
+      );
+    const step = () => {
+      if (epoch !== id || !playing) return;
+      captionBox.scrollTop += Math.max(1, captionBox.clientHeight - 24);
+      if (captionBox.scrollTop + captionBox.clientHeight < captionBox.scrollHeight - 1)
+        captionTimer = window.setTimeout(step, ms / pages);
+    };
+    captionTimer = window.setTimeout(step, ms / pages);
+  }
   let recordedDeadline: number | undefined;
   let pausedRemaining: number | undefined;
   let hasRecordedTimes = false;
@@ -231,6 +267,7 @@ export function createReview(
     epoch++;
     clearTimeout(timer);
     clearInterval(clockUpdate);
+    cancelFollow();
     recordedDeadline = pausedRemaining = undefined;
     skip.hidden = replayClock.hidden = true;
     audio.stopSpeech();
@@ -372,21 +409,75 @@ export function createReview(
     el('actual').hidden = !deep || deep.best === deep.actualLine[0];
   }
 
+  function showDiagram() {
+    const guide = frames[n - 1]?.guide;
+    diagram.hidden = !guide || !!variation;
+    if (diagram.hidden || !guide) return;
+    beforeButton.setAttribute('aria-pressed', String(beforeMove));
+    beforeButton.textContent = beforeMove ? '着手後に戻る' : '着手前を見る';
+    guideButton.setAttribute('aria-pressed', String(drawGuide));
+    guideButton.disabled = beforeMove;
+    el('focus').textContent = beforeMove ? n + '手目の直前' : guide.label;
+    evidence.hidden = !drawGuide && !beforeMove;
+    evidence.textContent = beforeMove
+      ? 'この局面から ' + frames[n - 1].move + ' と指しました。'
+      : (captionBox.textContent?.includes(guide.text) ? '' : guide.text) +
+        (guide.escapes?.length ? ' 青枠は玉の移動先。' : '') +
+        (guide.blocks?.length ? ' 緑枠には合駒ができます。' : '');
+  }
+  guideButton.onclick = () => {
+    drawGuide = !drawGuide;
+    player.showGuide(drawGuide ? frames[n - 1]?.guide : undefined);
+    showDiagram();
+  };
+  beforeButton.onclick = () => {
+    if (!game || !n || variation) return;
+    if (beforeMove) {
+      show(n);
+      return;
+    }
+    stop();
+    beforeMove = true;
+    const before = game.positions[n - 1];
+    player.showReviewPosition(before.sfen, before.lastMoveUsi, flip.checked);
+    showDiagram();
+  };
   function dialogue(ply: number) {
+    if (pacing.value === 'brief' && frames[ply - 1])
+      return [
+        briefCommentary(frames[ply - 1], ply, style.value as PersonaId, scores[ply - 1], frames),
+      ];
     const lines = studioDialogue(frames, scores, ply, style.value as PersonaId, tone.value as Tone);
     const link = memory?.links[ply - 1];
-    if (link && !frames[ply - 1].mate)
+    // Keep the full piece history in the studio. Speak only relevant, unambiguous re-entries.
+    const frame = frames[ply - 1];
+    if (
+      style.value === 'tv' &&
+      link?.includes('手目に取った') &&
+      frame.usi[0] !== 'P' &&
+      frame.usi[1] === '*' &&
+      !frame.story &&
+      !frame.commentaryTurn &&
+      !frame.end &&
+      !frame.check &&
+      !frame.defense &&
+      lines.length < 3 &&
+      tone.value !== 'calm'
+    ) {
+      const text = studio.callback(link, style.value as PersonaId);
       lines.push({
         role: 'listener',
         speakerLabel: lines.find((l) => l.role === 'listener')?.speakerLabel ?? '聞き手',
-        text: studio.callback(link, style.value as PersonaId),
+        text,
+        speechText: toSpokenShogiJapanese(text),
       });
+    }
     return lines;
   }
 
   function commentaryModelAt(ply: number) {
     const modelId = hub?.activeCommentary;
-    if (!modelId || ply <= 0) return;
+    if (!modelId || ply <= 0 || pacing.value === 'brief') return;
     // Preserve the scripted exchange at its chosen position, including the answer.
     if (frames[ply - 1]?.commentaryTurn && dialogue(ply).some((line) => line.delivery === 'dry'))
       return;
@@ -418,6 +509,7 @@ export function createReview(
     if (model && lines === commentaryCache.get(commentaryKey(n, model)))
       displayed.set(n, { source: engineLabel(model), lines });
     else displayed.delete(n);
+    if (programme) lines = bridgeScenes(frames, programme, n, lines);
     const box = el('caption');
     box.replaceChildren();
     box.scrollTop = 0;
@@ -430,6 +522,7 @@ export function createReview(
       p.append(tag, line.text);
       box.append(p);
     }
+    showDiagram();
     return lines;
   }
 
@@ -681,7 +774,7 @@ export function createReview(
 
   function readingTime(lines: DialogueLine[]) {
     return Math.max(
-      important(n - 1) ? 6400 : 3200,
+      pacing.value === 'brief' ? 2000 : important(n - 1) ? 6400 : 3200,
       lines.reduce((ms, line) => ms + line.text.length * 105, 0),
     );
   }
@@ -736,7 +829,24 @@ export function createReview(
       else stop();
     };
     const voiceAvailable = voice.checked && audio.hasVoice('ja');
-    const spoken = !quiet && voiceAvailable && (!timing.recorded || delay >= 700);
+    // A fixed deadline must not turn the first half of a question into the whole commentary.
+    // Keep the full captions visible. Shorten the call only for the voice track.
+    const short = !!frame && !displayed.has(n) && timing.recorded && delay < readingTime(lines);
+    const call = short
+      ? briefCommentary(frame, n, style.value as PersonaId, scores[n - 1], frames)
+      : undefined;
+    const voiceLines = call
+      ? [
+          delay < 3500
+            ? {
+                ...call,
+                text: n + '手目、' + frame.move + '。',
+                speechText: toSpokenShogiJapanese(n + '手目、' + frame.move + '。'),
+              }
+            : call,
+        ]
+      : lines;
+    const spoken = !quiet && voiceAvailable && (!timing.recorded || delay >= 1500);
     let arrived = false;
     let done = false;
     let lastLine = -1;
@@ -765,6 +875,7 @@ export function createReview(
       }, delay);
     }
     if (!spoken) {
+      followCaptions(delay);
       if (!quiet && voice.checked && !voiceAvailable)
         el('theme').textContent += '　端末の日本語音声がないため字幕で表示します。';
       return;
@@ -777,14 +888,19 @@ export function createReview(
     };
     void audio
       .speakDialogue(
-        lines,
+        voiceLines,
         'ja',
         (index) => {
           if (id !== epoch) return;
           markSpeaking(index);
           if (index < 0) return;
           lastLine = index;
-          if (audio.localStudio && index === lines.length - 1 && nextExists && !openingQuiet(next))
+          if (
+            audio.localStudio &&
+            index === voiceLines.length - 1 &&
+            nextExists &&
+            !openingQuiet(next)
+          )
             audio.prepareNext(cachedOrBuiltinDialogue(next)[0]);
         },
         () =>
@@ -814,12 +930,18 @@ export function createReview(
     n = Math.min(frames.length, Math.max(0, ply));
     seek.value = String(n);
     listen.disabled = !n;
-    scene.hidden = tone.value === 'calm';
+    scene.hidden = tone.value === 'calm' || pacing.value === 'brief';
     const entry = game.positions[n];
     const moveTime = el('move-time');
     moveTime.textContent = moveTimeLabel(entry.lastMoveElapsedMs);
     moveTime.hidden = !moveTime.textContent;
-    player.showReviewPosition(entry.sfen, entry.lastMoveUsi, flip.checked);
+    beforeMove = false;
+    player.showReviewPosition(
+      entry.sfen,
+      entry.lastMoveUsi,
+      flip.checked,
+      drawGuide ? frames[n - 1]?.guide : undefined,
+    );
     const shownAt = performance.now();
     el('title').textContent =
       (reel ? '見どころ ' + (reel.indexOf(n) + 1) + ' / ' + reel.length + '　' : '一局解説　') +
@@ -839,22 +961,29 @@ export function createReview(
       : 0;
     const broadcast = autoplay && !once && !reel && pacing.value === 'broadcast';
     const quiet = broadcast && (!n || (!interrupted && openingQuiet(n)));
-    el('speed-label').textContent = pacing.value === 'complete' ? '再生間隔' : '記録のない手の速さ';
+    el('speed-label').textContent =
+      pacing.value !== 'broadcast' ? '再生間隔' : '記録のない手の速さ';
+    tone.disabled = pacing.value === 'brief';
     el('pacing-hint').textContent =
-      pacing.value === 'complete'
-        ? 'すべての手を、解説が終わるまで表示します。'
-        : hasRecordedTimes
-          ? Number(cap.value)
-            ? '記録時間は最大' + Number(cap.value) / 1000 + '秒で進みます。'
-            : '記録された消費時間で進みます。時間のない手は局面に応じて進みます。'
-          : '消費時間の記録がないため、局面に応じた間で進みます。';
+      pacing.value === 'brief'
+        ? '解説役ごとに要点を一言で伝えます。口調は固定で、台本も要点だけを保存します。'
+        : pacing.value === 'complete'
+          ? 'すべての手を、解説が終わるまで表示します。'
+          : hasRecordedTimes
+            ? Number(cap.value)
+              ? '記録時間は最大' + Number(cap.value) / 1000 + '秒で進みます。'
+              : '記録された消費時間で進みます。時間のない手は局面に応じて進みます。'
+            : '消費時間の記録がないため、局面に応じた間で進みます。';
     let lines: DialogueLine[] = [];
     if (quiet) {
       setCaptionStatus();
-      el('caption').textContent = frames[n - 1]?.move ?? '開始局面です。';
+      el('caption').textContent = n
+        ? briefCommentary(frames[n - 1], n, style.value as PersonaId, scores[n - 1], frames).text
+        : '開始局面です。';
+      showDiagram();
     } else {
       lines = caption();
-      if (interrupted && lines.length) {
+      if (interrupted && lines.length && !frames[n - 1]?.check && !frames[n - 1]?.end) {
         const text = 'おっと、指しました。';
         const [first, ...rest] = lines;
         lines = renderLines([
@@ -952,7 +1081,10 @@ export function createReview(
               timer = window.setTimeout(advance, delay);
             }
           });
-      } else timer = window.setTimeout(advance, delay);
+      } else {
+        followCaptions(delay);
+        timer = window.setTimeout(advance, delay);
+      }
     };
     void startPlayback();
   }
@@ -998,6 +1130,7 @@ export function createReview(
       line.push(formatMove(pos, move));
       pos.doMove(move);
     }
+    diagram.hidden = true;
     player.showReviewPosition(pos.sfen, moves[variation - 1], flip.checked);
     el('caption').textContent =
       (actual ? '本譜からの読み筋' : 'AIの検討手順') + '（' + n + '手目から）　' + line.join(' → ');
@@ -1014,15 +1147,15 @@ export function createReview(
     player.removeAttribute('muted');
     show(n, true, true);
   };
-  el('save').onclick = () => {
+  function saveTranscript(digestOnly: boolean) {
     const body = transcript(
       frames,
       scores,
       style.value as PersonaId,
       tone.value as Tone,
-      false,
+      digestOnly,
       (ply) => {
-        if (!hub?.activeCommentary) return dialogue(ply);
+        if (!hub?.activeCommentary || pacing.value === 'brief') return dialogue(ply);
         const external = displayed.get(ply);
         return (external?.lines ?? dialogue(ply)).map((line, i) =>
           i === 0
@@ -1038,10 +1171,13 @@ export function createReview(
     link.href = URL.createObjectURL(
       new Blob(['\ufeff', body], { type: 'text/plain;charset=utf-8' }),
     );
-    link.download = 'shogi-commentary-' + frames.length + '.txt';
+    link.download =
+      (digestOnly ? 'shogi-highlights-' : 'shogi-commentary-') + frames.length + '.txt';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  };
+  }
+  el('save').onclick = () => saveTranscript(false);
+  el('save-digest').onclick = () => saveTranscript(true);
   el('studio').hidden = !studio;
   el('studio').onclick = () => openStudio(Math.max(n, 1));
   function openStudio(ply: number, resume?: () => void) {
@@ -1110,6 +1246,7 @@ export function createReview(
   chart.onclick = (e) => show(Math.ceil((e.offsetX / chart.clientWidth) * frames.length));
   for (const input of [style, tone, flip, voice, speed, pacing, strict, cap])
     input.onchange = () => {
+      if (input === style) selectedRole = true;
       if (input === tone || input === style || input === strict) displayed.clear();
       if (voice.checked && playing) player.removeAttribute('muted');
       const continuePlaying = playing && !singlePlayback;
@@ -1151,7 +1288,7 @@ export function createReview(
         loadRemoteCaption(n);
       }
     },
-    load(t: SanitizedGameTimeline) {
+    load(t: SanitizedGameTimeline, preset?: { persona: PersonaId; tone: Tone }) {
       reset();
       if (!t.totalPlies) return;
       activeEngineId = engineKey();
@@ -1164,7 +1301,11 @@ export function createReview(
       previous = 0;
       seek.max = String(frames.length);
 
-      style.value = player.cardData.persona;
+      if (preset) {
+        style.value = preset.persona;
+        selectedRole = true;
+        tone.value = preset.tone;
+      } else if (!selectedRole) style.value = player.cardData.persona;
       flip.checked = !!player.cardData.flip;
       el('progress').textContent = 'AI解析中…';
       frames.forEach((_, i) => {

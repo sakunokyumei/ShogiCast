@@ -11,26 +11,17 @@ import {
   unpromotedPieceType,
 } from 'tsshogi';
 import type { Evaluation } from './analysis';
+import { at, type BoardGuide, boardGuide, pieceName } from './board-guide';
 import { PERSONAS } from './commentary';
+import { listLegalMoves, PIECE_VALUE } from './moves';
 import { castleStories, formations, isHirate, openingTracker, silverPlan } from './opening';
 import { toSpokenShogiJapanese } from './pronunciation';
-import { listLegalMoves, PIECE_VALUE } from './sanitizer';
+import { roleDialogue } from './role-script';
 import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
 
 const side = (c: Color) => (c === Color.BLACK ? '先手' : '後手');
-const at = (s: Square) => '１２３４５６７８９'[s.file - 1] + '一二三四五六七八九'[s.rank - 1];
 const distance = (a: Square, b: Square) =>
   Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
-const pieceName = (p: P) =>
-  p === P.PROM_PAWN
-    ? 'と金'
-    : p === P.ROOK
-      ? '飛車'
-      : p === P.LANCE
-        ? '香車'
-        : p === P.KNIGHT
-          ? '桂馬'
-          : name(p);
 
 export { formations };
 
@@ -101,7 +92,7 @@ export function replyConsequence(frame: Frame, evaluation: Evaluation) {
   if (move.promote)
     return {
       label,
-      text: label + 'と' + pieceName(pos.board.at(move.to)!.type) + 'を作る手があります。',
+      text: label + 'で' + pieceName(pos.board.at(move.to)!.type) + 'を作る手があります。',
     };
 }
 
@@ -131,17 +122,22 @@ function openingBishopSpace(pos: Position, color: Color) {
 function materialLine(before: Position, line: string[], plies: number) {
   const pos = before.clone();
   let balance = 0;
+  const taken: string[] = [];
+  const given: string[] = [];
+  const notation: string[] = [];
   for (let i = 0; i < plies; i++) {
     const move = legalMove(pos, line[i]);
     if (!move) return;
+    notation.push(formatMove(pos, move));
     const victim = move.capturedPieceType;
     if (victim) {
+      (i % 2 === 0 ? taken : given).push(pieceName(victim));
       const value = PIECE_VALUE[victim] + PIECE_VALUE[unpromotedPieceType(victim)];
       balance += i % 2 === 0 ? value : -value;
     }
     pos.doMove(move, { ignoreValidation: true });
   }
-  return balance;
+  return { balance, notation, taken, given };
 }
 
 export function isSuboptimalComparison(a?: Evaluation) {
@@ -224,10 +220,28 @@ export function bestMoveRationale(frame: Frame, a: Evaluation) {
     if (Math.min(a.bestLine.length, played.length) >= plies) {
       const alternative = materialLine(before, a.bestLine, plies);
       const actual = materialLine(before, played, plies);
-      if (alternative !== undefined && actual !== undefined && alternative - actual >= 180) {
+      if (alternative && actual && alternative.balance - actual.balance >= 180) {
+        const explain = (line: typeof actual) => {
+          const gain = line.taken.join('と'),
+            loss = line.given.join('と');
+          return gain && loss
+            ? gain + 'を取って' + loss + 'を渡す'
+            : gain
+              ? gain + 'を取る'
+              : loss
+                ? loss + 'を渡す'
+                : '駒の取り合いを避ける';
+        };
         return result(
           'pv',
-          'この読み筋では' + plies + '手進めたときに本譜の順より駒の損得で有利です',
+          alternative.notation.slice(1).join('、') +
+            'と続く読みです。' +
+            plies +
+            '手進めたとき、本譜からは' +
+            explain(actual) +
+            '順、こちらは' +
+            explain(alternative) +
+            '順です',
         );
       }
     }
@@ -276,6 +290,7 @@ type CommentaryTurn =
   | { kind: 'reentry'; acquiredAt: number; target: string };
 
 export interface Frame {
+  guide?: BoardGuide;
   usi: string;
   sfenBefore?: string;
   sfenAfter: string;
@@ -352,7 +367,9 @@ export function createMoveDescriber(initialSfen: string) {
       other = reverseColor(c);
     const king = pos.board.findKing(other);
     const own = pos.board.findKing(c);
-    const responses = pos.checked ? listLegalMoves(pos).length : undefined;
+    const replies = pos.checked ? listLegalMoves(pos) : undefined;
+    const responses = replies?.length;
+    let targets: Square[] = [];
     const mate = responses === 0;
     let story: Frame['story'], threat: string | undefined;
     let acquiredAt: number | undefined;
@@ -574,7 +591,7 @@ export function createMoveDescriber(initialSfen: string) {
     } else {
       const attack = pos.clone();
       attack.setColor(c);
-      const targets = pos.board
+      targets = pos.board
         .listSquaresByColor(other)
         .filter((s) => canCapture(attack, m.to, s))
         .sort((a, b) => PIECE_VALUE[pos.board.at(b)!.type] - PIECE_VALUE[pos.board.at(a)!.type]);
@@ -735,6 +752,7 @@ export function createMoveDescriber(initialSfen: string) {
       usi: m.usi,
       sfenBefore: entry.sfen,
       sfenAfter: pos.sfen,
+      guide: boardGuide(before, pos, m, targets, replies),
       feature,
       target: attacked,
       priorMove,
@@ -773,41 +791,7 @@ export function judgement(a?: Evaluation) {
   return a.loss >= 600 ? '悪手候補' : a.loss >= 300 ? '疑問手候補' : '';
 }
 
-export function commentary(
-  frame: Frame,
-  n: number,
-  persona: PersonaId,
-  a?: Evaluation,
-): DialogueLine[] {
-  const meta = PERSONAS[persona];
-  const flag = judgement(a);
-  const major = frame.important || !!flag;
-  const lead = {
-    tv: ['この一手の狙いは？', '先生、どこに注目しましょうか。', 'さて、どう見ますか。'],
-    study: [
-      'ここ、別の順もありますか。',
-      '少し手を止めて考えたいですね。',
-      'この局面、何を読みますか。',
-    ],
-    hot: ['さあ、勝負に出た！', 'ここで踏み込みました！', '一気に動きましたね！'],
-    class: [
-      'どの駒を見るといいですか？',
-      'この手にはどんな意味がありますか？',
-      '先生、ここでのポイントは？',
-    ],
-  };
-  const question = frame.mate
-    ? ''
-    : frame.check
-      ? (frame.tactic?.[0] ?? '王手です。どうしのぎますか？')
-      : frame.defense
-        ? 'これで王手をしのぎましたね。'
-        : frame.promoted
-          ? 'ここで' + frame.promoted + 'ができました。'
-          : frame.capture
-            ? 'ここで' + frame.capture + 'を取りましたね。'
-            : (frame.story?.[0] ?? frame.tactic?.[0] ?? lead[persona][n % 3]);
-  const intro = n + '手目、' + frame.move + '。';
+export function mateNote(frame: Frame, a?: Evaluation) {
   let analysis = '';
   if (a?.actualMateDistance && !a.mate) {
     analysis =
@@ -821,8 +805,37 @@ export function commentary(
     analysis = a.loss
       ? a.bestText + 'から三手詰めがありました。'
       : 'どの応手にも次の一手で詰ませられます。';
-  else if (a?.allowsMate) analysis = '次に' + a.reply + 'で詰みます。';
-  else if (a && flag && !a.mate)
+  else if (a?.allowsMate && frame.check) analysis = '次に' + a.reply + 'で詰みます。';
+  return analysis;
+}
+
+export function commentary(
+  frame: Frame,
+  n: number,
+  persona: PersonaId,
+  a?: Evaluation,
+): DialogueLine[] {
+  if (persona !== 'tv')
+    return roleDialogue(frame, n, persona, 'calm', a, undefined, mateNote(frame, a));
+  const meta = PERSONAS[persona];
+  const flag = judgement(a);
+  const major = frame.important || !!flag;
+  const lead = ['この一手の狙いは？', '先生、どこに注目しましょうか。', 'さて、どう見ますか。'];
+  const question = frame.mate
+    ? ''
+    : frame.check
+      ? (frame.tactic?.[0] ?? '王手です。どうしのぎますか？')
+      : frame.defense
+        ? 'これで王手をしのぎましたね。'
+        : frame.promoted
+          ? 'ここで' + frame.promoted + 'ができました。'
+          : frame.capture
+            ? 'ここで' + frame.capture + 'を取りましたね。'
+            : (frame.story?.[0] ?? frame.tactic?.[0] ?? lead[n % 3]);
+  const intro = n + '手目、' + frame.move + '。';
+  let analysis = mateNote(frame, a);
+  if (a?.allowsMate && !analysis) analysis = '次に' + a.reply + 'で詰みます。';
+  else if (!analysis && a && flag && !a.mate)
     analysis =
       (replyConsequence(frame, a)?.text ??
         (a.reply ? '本譜には' + a.reply + 'が気になります。' : '')) +

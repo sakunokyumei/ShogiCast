@@ -9,10 +9,10 @@ import { PERSONAS } from './commentary';
 import { registerShogiCastElement, type ShogiCastElement } from './element';
 import { ModelHub } from './model-client';
 import { setupModels } from './model-settings';
+import { listLegalMoves, suggestAlternativeLine } from './moves';
 import { createPlay } from './play';
 import { createReview } from './review';
 import { PRACTICE_GAMES, PUBLIC_DOMAIN_SAMPLES } from './samples';
-import { listLegalMoves, suggestAlternativeLine } from './sanitizer';
 import type { Language, NextMoveCard, PersonaId, SanitizedGameTimeline } from './types';
 import { exportTeaserVideoBlob } from './video-exporter';
 import { setupVoices } from './voice-settings';
@@ -249,7 +249,7 @@ export function initStudioApp(): void {
     onVoiceOverride: () => modelsUi.onExternalVoiceSelected(),
   });
   const play = createPlay(player, modelHub, {
-    onReviewGame: (timeline) => openTimelineForReview(timeline),
+    onReviewGame: openTimelineForReview,
     openModels: () => modelsUi.open(),
     notify: showToast,
   });
@@ -482,7 +482,10 @@ export function initStudioApp(): void {
     openTimelineForReview(game);
     document.getElementById('review-digest')?.click();
   });
-  function openTimelineForReview(timeline: SanitizedGameTimeline) {
+  function openTimelineForReview(
+    timeline: SanitizedGameTimeline,
+    preset?: Parameters<typeof review.load>[1],
+  ) {
     importId++;
     invalidateShare();
     review.reset();
@@ -539,7 +542,7 @@ export function initStudioApp(): void {
     }
 
     setMode('review');
-    review.load(timeline);
+    review.load(timeline, preset);
   }
 
   kifTextarea?.addEventListener('input', () => {

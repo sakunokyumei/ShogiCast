@@ -6,6 +6,10 @@
 
 **ShogiCast** is a zero-backend, privacy-first Shogi commentary studio, Next-Move Card creator, Web Component, and batch CLI. Load any KIF / KI2 / CSA / JKF / USI / SFEN game record to get move-by-move Japanese commentary, dual-speaker broadcast dialogue, local search evaluation, highlights, and shareable interactive cards — all running 100% locally in your browser or Node.js.
 
+## Commentary styles
+
+Switch roles at the current position in live play and game review. The broadcast follows the flow of play, the analysis room compares legal replies and alternatives, the live caster tracks exchanges and repeated checks, and the classroom explains rules through questions and answers. Brief mode keeps the role and uses a fixed tone. External commentary depends on the selected model.
+
 ## Choose Your Mode
 
 | Goal | How to run |
@@ -15,6 +19,10 @@
 | Connect external engines / Ollama | Run `ModelServer.cmd` (Windows) or `npm run model:server` (or a custom `shogicast/v1` server) and connect via **ローカルモデル** ([Protocol Spec](./docs/PROTOCOL.md)) |
 | Batch-analyse multiple game records | Use the CLI: `shogi-cast game1.kif game2.csa > commentary.txt` |
 | Embed interactive cards in your site | Use `<shogi-cast>` Web Component or the ESM SDK |
+
+## Reading the board
+
+In game review, toggle 解説図 to show attacks, support and newly opened lines. During check, blue dashed outlines mark legal king destinations and green dashed outlines mark possible blocks. 着手前を見る pauses playback and shows the position before the move. Choose 要点実況（内蔵） for short built-in calls, or save a highlights transcript with summaries of skipped play.
 
 ## Features
 

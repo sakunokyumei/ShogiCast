@@ -5,7 +5,7 @@ import { highlights } from '../src/highlights';
 import { toSpokenShogiJapanese } from '../src/pronunciation';
 import { PRACTICE_GAMES } from '../src/samples';
 import { parseAndSanitizeGame } from '../src/sanitizer';
-import { studioDialogue } from '../src/studio-dialogue';
+import { briefCommentary, studioDialogue } from '../src/studio-dialogue';
 
 describe('創作棋譜の通し実況', () => {
   it('reads gold and mate in context', () => {
@@ -19,6 +19,25 @@ describe('創作棋譜の通し実況', () => {
       const frames = describeGame(game);
       expect(frames.length).toBe([36, 77, 95, 145][id]);
       const scores = frames.map((f, i) => analyse(game.positions[i].sfen, f.usi));
+      const roles = ['tv', 'study', 'hot', 'class'] as const;
+      for (const [i, frame] of frames.entries()) {
+        for (const tone of ['live', 'spicy', 'calm', 'brief'] as const) {
+          const scripts = roles.map((role) => {
+            const lines =
+              tone === 'brief'
+                ? [briefCommentary(frame, i + 1, role, scores[i], frames)]
+                : studioDialogue(frames, scores, i + 1, role, tone);
+            const body = lines.map((l) => l.text).join('');
+            expect(body.startsWith(i + 1 + '手目、' + frame.move + '。')).toBe(true);
+            expect(body).not.toMatch(/undefined|null|NaN/);
+            if (frame.end) expect(body.split(frame.end)).toHaveLength(2);
+            if (tone === 'calm') expect(lines.every((l) => !l.delivery)).toBe(true);
+            expect(lines.every((l) => l.speechText && !/[☗☖]/.test(l.speechText))).toBe(true);
+            return body.replace(/[！？。、]/g, '');
+          });
+          expect(new Set(scripts).size).toBe(4);
+        }
+      }
       const reel = highlights(frames, scores);
       expect(reel[0]).toBe(1);
       expect(reel.slice(-3)).toEqual([frames.length - 2, frames.length - 1, frames.length]);

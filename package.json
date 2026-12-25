@@ -1,6 +1,6 @@
 {
   "name": "shogi-cast",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "棋譜の全手解説、将棋実況、見どころ抽出、次の一手カードをローカルで使えるWeb ComponentとCLI",
   "author": "sakunokyumei",
   "license": "MIT",
@@ -41,6 +41,7 @@
     "dist/element.d.ts",
     "dist/analysis.d.ts",
     "dist/deep-search.d.ts",
+    "dist/board-guide.d.ts",
     "dist/broadcast.d.ts",
     "dist/opening.d.ts",
     "dist/studio-dialogue.d.ts",
