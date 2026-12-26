@@ -1,5 +1,7 @@
-import { Color } from 'tsshogi';
+import { Color, Position } from 'tsshogi';
 import { describe, expect, it } from 'vitest';
+import { listLegalMoves } from '../src/moves';
+import { cpuPlan, quickMove } from '../src/play-cpu';
 import {
   applyPlayMove,
   createPlayState,
@@ -60,5 +62,24 @@ describe('Play Mode state machine', () => {
     }
     expect(rep.status).toBe('repetition');
     expect(rep.winner).toBeUndefined();
+  });
+});
+
+describe('CPU play', () => {
+  const pos = Position.newBySFEN(STARTPOS_SFEN)!;
+  const moves = listLegalMoves(pos);
+  it('separates depth from the per-move time limit', () => {
+    const plans = ['entry', 'easy', 'medium', 'hard'].map((level) =>
+      cpuPlan(level, '3000', false, moves),
+    );
+    expect(plans.map((p) => p.depth)).toEqual([1, 4, 7, 20]);
+    expect(plans.map((p) => p.budget)).toEqual([0, 3000, 3000, 3000]);
+    expect(pos.isValidMove(quickMove(pos, moves))).toBe(true);
+    expect(pos.sfen).toBe(STARTPOS_SFEN);
+  });
+  it('spends more time under check and skips search for forced moves', () => {
+    const plan = (checked: boolean) => cpuPlan('medium', 'auto', checked, moves);
+    expect(plan(true).budget).toBeGreaterThan(plan(false).budget);
+    expect(cpuPlan('hard', '30000', true, moves.slice(0, 1)).budget).toBe(0);
   });
 });

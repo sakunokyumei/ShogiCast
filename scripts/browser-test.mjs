@@ -48,14 +48,46 @@ try {
   assert.deepEqual(await page.evaluate(() => window.calls.map((u) => u.text)), [
     '先手、ななろくふ。',
   ]);
-  await page.evaluate(() => window.calls[0].onend());
-  await page.waitForFunction(() => window.calls.length === 2);
-  assert.match(await page.evaluate(() => window.calls[1].text), /^後手/);
+  // The entire first commentary must survive the CPU reply. Make another
+  // move while the CPU announcement is playing, then drain the queue.
+  const finishLine = async () => {
+    const count = await page.evaluate(() => {
+      window.calls.at(-1).onend();
+      return window.calls.length;
+    });
+    await page.waitForFunction((n) => window.calls.length > n, count);
+    return page.evaluate(() => window.calls.at(-1).text);
+  };
+  const nextAnnouncement = async (prefix) => {
+    for (let i = 0; i < 20; i++) {
+      if ((await finishLine()).startsWith(prefix)) return i;
+    }
+    assert.fail('Missing announcement: ' + prefix);
+  };
+  assert.ok((await nextAnnouncement('後手、')) > 0);
+  await page.click('.sq[aria-label="2七"]');
+  await page.click('.sq[aria-label="2六"][data-legal]');
+  await page.waitForFunction(() => document.querySelectorAll('.play-move-item').length === 4);
+  assert.ok((await nextAnnouncement('先手、')) > 0);
+  await page.click('#play-skip');
+  assert.equal(await page.evaluate(() => window.calls.at(-1).onend), null);
+  await page.click('#play-undo');
   await page.click('#play-undo');
   await playOpening();
   await page.click('#play-undo');
-  assert.equal(await page.evaluate(() => window.calls.length), 3);
-  assert.equal(await page.evaluate(() => window.calls[2].onend), null);
+  assert.equal(await page.evaluate(() => window.calls.at(-1).onend), null);
+  await page.selectOption('#play-commentary', 'captions');
+  await page.selectOption('#play-level', 'hard');
+  await page.selectOption('#play-time', '30000');
+  await page.click('.sq[aria-label="7七"]');
+  await page.click('.sq[aria-label="7六"][data-legal]');
+  await page.waitForFunction(() =>
+    document.querySelector('#play-eval').textContent.includes('最大30秒'),
+  );
+  await page.selectOption('#play-level', 'easy');
+  await page.locator('.play-move-item').nth(1).waitFor();
+  assert.match(await page.innerText('#play-eval'), /深さ4/);
+  await page.click('#play-undo');
   await page.reload();
 
   // 0. Verify default Hirate Play Mode works immediately on open

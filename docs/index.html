@@ -669,6 +669,21 @@
         <button type="button" class="action-btn" id="play-flip">盤面を反転</button>
         <button type="button" class="action-btn" id="play-resign">投了</button>
       </div>
+      <div class="play-controls" id="play-cpu">
+        <label>CPUの強さ<select id="play-level">
+          <option value="entry">入門</option>
+          <option value="easy">初級</option>
+          <option value="medium" selected>中級</option>
+          <option value="hard">上級</option>
+        </select></label>
+        <label>思考時間<select id="play-time">
+          <option value="auto">局面に応じて</option>
+          <option value="500">最大0.5秒</option>
+          <option value="3000">最大3秒</option>
+          <option value="10000">最大10秒</option>
+          <option value="30000">最大30秒</option>
+        </select></label>
+      </div>
       <div class="play-controls">
         <label>対局の実況<select id="play-commentary">
           <option value="off">オフ</option>
@@ -686,6 +701,7 @@
             <option value="calm">落ち着いた解説</option>
           </select></label>
       </div>
+      <button type="button" class="pill-btn" id="play-skip" hidden>実況をスキップ</button>
       <div class="commentary-caption" id="play-caption" aria-live="polite" hidden></div>
       <div id="play-moves" aria-label="対局の指し手"></div>
       <div class="play-actions">
@@ -703,12 +719,6 @@
           <label>手番<select id="play-side" aria-label="あなたの手番">
             <option value="black" selected>▲先手</option>
             <option value="white">△後手</option>
-          </select></label>
-          <label>強さ<select id="play-level" aria-label="AIの強さ">
-            <option value="entry">はや指し</option>
-            <option value="easy" selected>ふつう (0.5秒)</option>
-            <option value="medium">しっかり (1.5秒)</option>
-            <option value="hard">じっくり (3秒)</option>
           </select></label>
           <button type="button" class="pill-btn" id="play-open-models">ローカルモデル</button>
         </div>
@@ -931,7 +941,7 @@
   </main>
 
   <footer>
-    <span id="build-version">v1.6.0 · f10d4cad</span> ・
+    <span id="build-version">v1.6.0 · 973cbe5d</span> ・
     <a href="./LICENSE.txt">MIT License</a> ・ <a href="./tsshogi-LICENSE.txt">tsshogi</a> ｜ PNGをドロップするとカードを復元できます
   </footer>
 

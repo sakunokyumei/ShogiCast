@@ -5,6 +5,7 @@ import type { DeepResult } from './deep-search';
 import type { ShogiCastElement } from './element';
 import { type ModelHub, remoteAnalyze, remoteDeepSearch } from './model-client';
 import { listLegalMoves } from './moves';
+import { cpuPlan, quickMove } from './play-cpu';
 import {
   applyPlayMove,
   createPlayState,
@@ -20,15 +21,6 @@ import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
 
 type OpponentMode = 'ai' | 'pvp';
-type AiLevel = 'entry' | 'easy' | 'medium' | 'hard';
-
-const LEVEL_BUDGET: Record<AiLevel, number> = {
-  entry: 0,
-  easy: 500,
-  medium: 1500,
-  hard: 3000,
-};
-
 /**
  * Coordinates interactive Hirate Play Mode against the built-in engine,
  * a connected shogicast/v1 local model, or a second human on one board.
@@ -53,6 +45,8 @@ export function createPlay(
   const opponentSel = byId<HTMLSelectElement>('opponent');
   const sideSel = byId<HTMLSelectElement>('side');
   const levelSel = byId<HTMLSelectElement>('level');
+  const timeSel = byId<HTMLSelectElement>('time');
+  const skip = byId<HTMLButtonElement>('skip');
   const newBtn = byId<HTMLButtonElement>('new');
   const undoBtn = byId<HTMLButtonElement>('undo');
   const flipBtn = byId<HTMLButtonElement>('flip');
@@ -74,13 +68,13 @@ export function createPlay(
   let active = false;
   let flip = false;
   let epoch = 0;
-  let worker: Worker | undefined;
+  let cancelSearch: (() => void) | undefined;
+  let clock: number | undefined;
   let aiAbort: AbortController | undefined;
   let lastEngineNote = '';
 
   const opponentMode = (): OpponentMode => (opponentSel.value === 'pvp' ? 'pvp' : 'ai');
   const humanSide = (): Color => (sideSel.value === 'white' ? Color.WHITE : Color.BLACK);
-  const aiLevel = (): AiLevel => (levelSel.value as AiLevel) || 'easy';
   const isAiTurn = () =>
     active && opponentMode() === 'ai' && state.status === 'playing' && state.turn !== humanSide();
 
@@ -92,8 +86,8 @@ export function createPlay(
 
   function stopAi() {
     epoch++;
-    worker?.terminate();
-    worker = undefined;
+    window.clearInterval(clock);
+    cancelSearch?.();
     aiAbort?.abort();
     aiAbort = undefined;
   }
@@ -107,7 +101,7 @@ export function createPlay(
   function renderControls() {
     const pvp = opponentMode() === 'pvp';
     sideSel.parentElement!.hidden = pvp;
-    levelSel.parentElement!.hidden = pvp;
+    byId('cpu').hidden = pvp;
     const aiBusy = isAiTurn();
     const plies = state.movesUsi.length;
 
@@ -190,6 +184,7 @@ export function createPlay(
           side: sideSel.value,
           opponent: opponentMode(),
           level: levelSel.value,
+          time: timeSel.value,
           flip,
         }),
       );
@@ -220,6 +215,9 @@ export function createPlay(
       sideSel.value = previousSide = saved.side;
       opponentSel.value = saved.opponent;
       levelSel.value = saved.level;
+      timeSel.value = saved.time ?? 'auto';
+      if (!timeSel.value) timeSel.value = 'auto';
+      lastEngineNote = '';
       flip = !!saved.flip;
       resume.hidden = true;
       pendingResume = false;
@@ -245,19 +243,18 @@ export function createPlay(
   }
 
   let speechEpoch = 0;
-  let humanCall: Promise<void> | undefined;
-
+  let speech = Promise.resolve();
+  let queued = 0;
   function stopCommentary() {
     speechEpoch++;
-    humanCall = undefined;
+    speech = Promise.resolve();
+    queued = 0;
+    skip.hidden = true;
     audio.stopSpeech();
   }
+  skip.onclick = stopCommentary;
 
-  async function narrate(lines: DialogueLine[], ai: boolean) {
-    const ticket = ++speechEpoch;
-    const move = frames[frames.length - 1].move;
-    // Only the AI reply waits. A fresh human move supersedes stale AI audio.
-    if (ai && humanCall) await humanCall;
+  async function narrate(lines: DialogueLine[], move: string, ticket: number) {
     if (ticket !== speechEpoch) return;
     if (!(await audio.ready('ja'))) {
       if (ticket === speechEpoch) hooks.notify('日本語の音声が見つかりません。字幕で実況します。');
@@ -265,7 +262,7 @@ export function createPlay(
     }
     if (ticket !== speechEpoch) return;
     const first = lines[0];
-    const call = audio.speakDialogue([
+    await audio.speakDialogue([
       {
         ...first,
         text: move,
@@ -273,12 +270,6 @@ export function createPlay(
         pauseMs: 0,
       },
     ]);
-    if (!ai) humanCall = call;
-    try {
-      await call;
-    } finally {
-      if (humanCall === call) humanCall = undefined;
-    }
     if (ticket !== speechEpoch) return;
     const rest = lines.slice(1);
     const text = first.text.replace(/^\d+手目、[^。]+。/, '');
@@ -286,7 +277,7 @@ export function createPlay(
     if (rest.length) await audio.speakDialogue(rest);
   }
 
-  function renderCommentary(speak = false, ai = false) {
+  function renderCommentary(speak = false) {
     const mode = commentaryMode.value;
     caption.hidden = mode === 'off';
     caption.replaceChildren();
@@ -310,9 +301,19 @@ export function createPlay(
     }
     if (speak && mode.endsWith('audio')) {
       player.removeAttribute('muted');
-      void narrate(lines, ai).catch(() =>
-        hooks.notify('読み上げに失敗しました。音声設定を確認してください。'),
-      );
+      const move = frames.at(-1)!.move;
+      const ticket = speechEpoch;
+      queued++;
+      skip.hidden = false;
+      speech = speech
+        .then(() => narrate(lines, move, ticket))
+        .catch(() => {
+          if (ticket === speechEpoch)
+            hooks.notify('読み上げに失敗しました。音声設定を確認してください。');
+        })
+        .finally(() => {
+          if (ticket === speechEpoch && --queued === 0) skip.hidden = true;
+        });
     }
   }
 
@@ -350,41 +351,30 @@ export function createPlay(
     sfen: string,
     usi: string,
     budget: number,
-    myEpoch: number,
-  ): Promise<Evaluation | DeepResult | null> {
+    maxDepth: number,
+  ): Promise<DeepResult | null> {
     return new Promise((resolve) => {
+      let w: Worker | undefined;
+      let latest: DeepResult | null = null;
+      const finish = () => {
+        if (cancelSearch !== finish) return;
+        cancelSearch = undefined;
+        window.clearTimeout(timer);
+        w?.terminate();
+        resolve(latest);
+      };
+      cancelSearch = finish;
+      const timer = window.setTimeout(finish, budget + 1200);
       try {
-        const w = (worker = startWorker());
-        let latest: Evaluation | DeepResult | null = null;
-        w.onerror = () => {
-          if (worker === w) {
-            w.terminate();
-            worker = undefined;
-          }
-          resolve(latest);
-        };
-        w.onmessage = ({
-          data,
-        }: MessageEvent<{
-          index: number;
-          result?: Evaluation | DeepResult | null;
-          done?: true;
-        }>) => {
-          if (myEpoch !== epoch || worker !== w) {
-            w.terminate();
-            resolve(null);
-            return;
-          }
+        w = startWorker();
+        w.onerror = w.onmessageerror = finish;
+        w.onmessage = ({ data }) => {
           if (data.result) latest = data.result;
-          if (!budget || data.done || data.result === null) {
-            w.terminate();
-            worker = undefined;
-            resolve(latest);
-          }
+          if (data.done || data.result === null) finish();
         };
-        w.postMessage(budget ? { index: 0, sfen, usi, budget } : { index: 0, sfen, usi });
+        w.postMessage({ index: 0, sfen, usi, budget, maxDepth });
       } catch {
-        resolve(null);
+        finish();
       }
     });
   }
@@ -399,14 +389,26 @@ export function createPlay(
     if (!legal.length) return;
     renderAll();
 
-    const budget = LEVEL_BUDGET[aiLevel()];
+    const { budget, depth, pace } = cpuPlan(levelSel.value, timeSel.value, pos.checked, legal);
+    const start = performance.now();
+    const elapsed = () => ((performance.now() - start) / 1000).toFixed(1) + '秒';
+    const showTime = () => {
+      evalEl.textContent =
+        levelSel.selectedOptions[0].text +
+        ' · ' +
+        elapsed() +
+        (budget ? ' / 最大' + budget / 1000 + '秒' : '');
+    };
+    showTime();
+    clock = window.setInterval(showTime, 200);
     const fallbackUsi = legal[0].usi;
     const engineId = hub.activeEngine;
     let engineUsed = activeEngineLabel();
     let result: Evaluation | DeepResult | null = null;
 
-    if (engineId) {
+    if (engineId && legal.length > 1) {
       const ctrl = (aiAbort = new AbortController());
+      const timeout = window.setTimeout(() => ctrl.abort(), budget + 2000);
       try {
         result = budget
           ? await remoteDeepSearch(
@@ -420,21 +422,36 @@ export function createPlay(
             )
           : await remoteAnalyze(hub.endpoint, engineId, state.sfen, fallbackUsi, ctrl.signal);
       } catch {
-        if (myEpoch !== epoch || ctrl.signal.aborted) return;
+        if (myEpoch !== epoch) return;
         engineUsed = '内蔵AI（ローカルモデル切替）';
         result = null;
       } finally {
+        window.clearTimeout(timeout);
         if (aiAbort === ctrl) aiAbort = undefined;
       }
     }
 
     if (myEpoch !== epoch || !isAiTurn()) return;
-    if (!result) {
-      result = await runBuiltinWorker(state.sfen, fallbackUsi, budget, myEpoch);
+    if (!result && budget) {
+      engineUsed = engineId ? '内蔵AI（代替）' : '内蔵AI';
+      result = await runBuiltinWorker(state.sfen, fallbackUsi, budget, depth);
     }
     if (myEpoch !== epoch || !isAiTurn()) return;
-
-    const chosenMove = (result?.best && legal.find((m) => m.usi === result.best)) || legal[0];
+    const remaining = pace - (performance.now() - start);
+    if (remaining > 0) {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          window.clearTimeout(timer);
+          cancelSearch = undefined;
+          resolve();
+        };
+        const timer = window.setTimeout(finish, remaining);
+        cancelSearch = finish;
+      });
+      if (myEpoch !== epoch || !isAiTurn()) return;
+    }
+    window.clearInterval(clock);
+    const chosenMove = legal.find((m) => m.usi === result?.best) ?? quickMove(pos, legal);
     const side = state.turn;
     playMove(chosenMove.usi);
     player.audioEngine.playKomaSnap(chosenMove.promote || !!chosenMove.capturedPieceType);
@@ -447,10 +464,16 @@ export function createPlay(
         (chosenMove.usi === fallbackUsi ? 0 : side === Color.BLACK ? result.loss : -result.loss);
       lastEngineNote = `${engineUsed}（${depthLabel}先手視点 ${score > 0 ? '+' : ''}${score}）`;
     } else {
-      lastEngineNote = `対戦相手: ${engineUsed}`;
+      lastEngineNote =
+        legal.length === 1
+          ? '応手は1通り'
+          : budget
+            ? '内蔵AI（簡易探索に切替）'
+            : '内蔵AI（1手読み）';
     }
+    lastEngineNote += ' · ' + elapsed();
     renderAll();
-    renderCommentary(true, true);
+    renderCommentary(true);
   }
 
   function startNewGame(syncFlip = false) {
@@ -590,9 +613,12 @@ export function createPlay(
     previousSide = sideSel.value;
     startNewGame(true);
   };
-  levelSel.onchange = () => {
-    persist();
-    renderControls();
+  levelSel.onchange = timeSel.onchange = () => {
+    if (isAiTurn()) void requestAiMove();
+    else {
+      persist();
+      renderControls();
+    }
   };
 
   return {

@@ -75,7 +75,7 @@ export function kingDistance(a: Square, b: Square): number {
   return Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
 }
 
-function scoreMoveTactically(pos: Position, move: Move): number {
+export function scoreMoveTactically(pos: Position, move: Move): number {
   let score = 0;
   const enemyColor = reverseColor(pos.color);
   const enemyKing = pos.board.findKing(enemyColor);
