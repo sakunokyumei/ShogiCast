@@ -68,6 +68,7 @@ src/model-protocol.ts
 src/model-settings.ts
 src/moves.ts
 src/opening.ts
+src/play-cpu.ts
 src/play-state.ts
 src/play.ts
 src/pronunciation.ts
