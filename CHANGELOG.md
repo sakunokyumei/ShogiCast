@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
+**対局中の実況を最後まで聞けるようにし、CPUの強さと思考時間を個別に設定できるようにしました。**
+
+### Added
+
+- 「対局する」で内蔵CPUの強さを入門・初級・中級・上級から選べます。対局の途中でも変更できます。
+- 思考時間は「局面に応じて」または最大0.5秒・3秒・10秒・30秒から選べます。自動設定では王手や駒の取り合いに時間を多く配分します。探索の深さが上限に達した場合や応手が1通りの場合は早めに指します。
+- 「実況をスキップ」で再生中の音声と待機中の実況をまとめて止められます。
+
+### Fixed
+
+- 次の着手で読み上げが途切れる問題を修正しました。音声は着手順に再生し、字幕は最新の手を表示します。
+- CPUの探索が応答しない場合は、完了済みの探索結果や簡易評価を使って対局を続けます。
+
 ## [1.6.0] - 2026-12-25
 
 **4つの実況解説と音声体験の刷新**
@@ -205,6 +220,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
 - Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
 
+[1.7.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.5.0...v1.6.0
 [1.0.2]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.0...v1.0.1
