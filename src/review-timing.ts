@@ -17,6 +17,7 @@ export function quietOpening(
     !frame.check &&
     !frame.defense &&
     !frame.promoted &&
+    !frame.insight &&
     !frame.story &&
     !frame.tactic &&
     (!frame.feature || frame.feature === 'mirror') &&
@@ -26,20 +27,17 @@ export function quietOpening(
 
 export function broadcastTiming(
   nextElapsedMs: number | undefined,
-  _forcedReply: boolean,
   quiet: boolean,
   readingMs: number,
   speed: number,
 ) {
-  if (nextElapsedMs !== undefined)
-    return { delay: nextElapsedMs, canInterrupt: true, recorded: true };
-  if (quiet) return { delay: Math.max(500, 1150 / speed), canInterrupt: false, recorded: false };
+  if (nextElapsedMs !== undefined) return { delay: nextElapsedMs, recorded: true };
+  if (quiet) return { delay: Math.max(500, 1150 / speed), recorded: false };
   const delay = Math.max(1200, readingMs / speed);
-  return { delay, canInterrupt: false, recorded: false };
+  return { delay, recorded: false };
 }
 
 export function speechWindow(remainingMs: number, fullMs: number) {
-  if (remainingMs < 1500) return 'silent';
   if (remainingMs < 3500) return 'move';
   return remainingMs < fullMs ? 'brief' : 'full';
 }

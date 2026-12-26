@@ -1,6 +1,6 @@
 {
   "name": "shogi-cast",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "棋譜の全手解説、将棋実況、見どころ抽出、次の一手カードをローカルで使えるWeb ComponentとCLI",
   "author": "sakunokyumei",
   "license": "MIT",
@@ -74,7 +74,8 @@
     "studio:voicevox": "node scripts/voice-studio.mjs",
     "test:browser": "node scripts/browser-test.mjs",
     "test:model-browser": "node scripts/model-browser-test.mjs",
-    "test:regression": "node scripts/regression-test.mjs",
+    "test:play-browser": "node scripts/play-browser-test.mjs",
+    "test:regression": "node scripts/regression-test.mjs && npm run test:play-browser",
     "prepack": "npm run build",
     "review": "node scripts/cli.mjs",
     "test:package": "node scripts/package-test.mjs",

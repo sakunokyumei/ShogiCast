@@ -290,6 +290,13 @@ type CommentaryTurn =
   | { kind: 'reentry'; acquiredAt: number; target: string };
 
 export interface Frame {
+  insight?: {
+    short: string;
+    question: string;
+    detail: string;
+    kind: 'castle' | 'attack' | 'opening' | 'style';
+  };
+  plans?: string[];
   guide?: BoardGuide;
   usi: string;
   sfenBefore?: string;
@@ -314,8 +321,10 @@ export interface Frame {
   end: string;
 }
 
-export function describeGame(game: SanitizedGameTimeline): Frame[] {
-  const describe = createMoveDescriber(game.initialSfen);
+export type StrategyTracker = (pos: Position, move: Move, frame: Frame, ply: number) => void;
+
+export function describeGame(game: SanitizedGameTimeline, track?: StrategyTracker): Frame[] {
+  const describe = createMoveDescriber(game.initialSfen, track);
   const highlights = new Set(game.highlights.map((highlight) => highlight.ply));
   return game.positions
     .slice(0, -1)
@@ -330,7 +339,7 @@ export function describeGame(game: SanitizedGameTimeline): Frame[] {
 }
 
 /** Keeps opening and tactical context as moves are played in order. */
-export function createMoveDescriber(initialSfen: string) {
+export function createMoveDescriber(initialSfen: string, track?: StrategyTracker) {
   const themes = new Map<string, string>();
   let opening: string | undefined;
   const detectOpening = openingTracker(initialSfen);
@@ -441,7 +450,7 @@ export function createMoveDescriber(initialSfen: string) {
     const originalFile = c === Color.BLACK ? 2 : 8;
     if (
       i < 40 &&
-      !opening &&
+      (!opening || opening === '角交換') &&
       rook &&
       m.pieceType === P.ROOK &&
       m.from instanceof Square &&
@@ -471,7 +480,7 @@ export function createMoveDescriber(initialSfen: string) {
       reasons.push(who + 'は' + rook + 'に構えました。');
     } else if (
       i < 40 &&
-      !opening &&
+      (!opening || opening === '角交換') &&
       m.pieceType === P.ROOK &&
       m.from instanceof Square &&
       m.to.rank === homeRank &&
@@ -578,7 +587,7 @@ export function createMoveDescriber(initialSfen: string) {
       const count = responses!;
       reasons.push(
         (checking.length > 1
-          ? '二枚の駒で同時に王手です。玉を動かす必要があります。'
+          ? '両王手です。二枚から同時に王手がかかり、玉を動かす必要があります。'
           : first && !first.equals(m.to)
             ? at(first) +
               'の' +
@@ -772,6 +781,7 @@ export function createMoveDescriber(initialSfen: string) {
         .join(' ・ '),
       end,
     };
+    if (hirate) track?.(pos, m, frame, i + 1);
     previousFrame = frame;
     return frame;
   };

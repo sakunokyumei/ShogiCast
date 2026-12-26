@@ -112,19 +112,18 @@ describe('whole-game broadcast', () => {
   it('skips routine opening commentary and uses recorded durations exactly', () => {
     const frames = describeGame(parseAndSanitizeGame(SAMPLE_KIF_FOR_STUDIO));
     expect(quietOpening(frames[0], 1, true)).toBe(false);
-    expect(broadcastTiming(undefined, true, false, 6400, 5).canInterrupt).toBe(false);
+    expect(broadcastTiming(undefined, false, 6400, 5).delay).toBe(1280);
     expect(quietOpening(frames[0], 1, false)).toBe(false);
     expect(quietOpening(frames[14], 15, true)).toBe(false);
     expect(quietOpening(frames[15], 16, true)).toBe(true);
     expect(quietOpening(frames[15], 16, true, undefined, 77_000)).toBe(false);
-    const quick = broadcastTiming(2000, false, false, 6400, 1);
-    const longThink = broadcastTiming(120_000, false, false, 6400, 1);
-    expect(quick).toEqual({ delay: 2000, canInterrupt: true, recorded: true });
+    const quick = broadcastTiming(2000, false, 6400, 1);
+    const longThink = broadcastTiming(120_000, false, 6400, 1);
+    expect(quick).toEqual({ delay: 2000, recorded: true });
     expect(longThink.delay).toBe(120_000);
-    expect(broadcastTiming(120_000, false, true, 6400, 5).delay).toBe(120_000);
-    expect(broadcastTiming(0, false, true, 6400, 1).delay).toBe(0);
-    expect(broadcastTiming(undefined, false, false, 6400, 1)).toEqual({
-      canInterrupt: false,
+    expect(broadcastTiming(120_000, true, 6400, 5).delay).toBe(120_000);
+    expect(broadcastTiming(0, true, 6400, 1).delay).toBe(0);
+    expect(broadcastTiming(undefined, false, 6400, 1)).toEqual({
       delay: 6400,
       recorded: false,
     });
@@ -179,8 +178,9 @@ describe('whole-game broadcast', () => {
 });
 
 it('記録時間で短縮する音声と字幕の境界', () => {
-  expect([1499, 1500, 3499, 3500, 6499, 6500].map((ms) => speechWindow(ms, 6500))).toEqual([
-    'silent',
+  expect([0, 1499, 1500, 3499, 3500, 6499, 6500].map((ms) => speechWindow(ms, 6500))).toEqual([
+    'move',
+    'move',
     'move',
     'move',
     'brief',

@@ -112,7 +112,7 @@ export function setupModels(
   }
 
   function render() {
-    openBtn.textContent = hub.connected ? 'ローカルモデル · 接続中' : 'ローカルモデル';
+    el('settings-label').textContent = hub.connected ? 'ローカルモデル · 接続中' : 'ローカルモデル';
     openBtn.setAttribute('aria-pressed', hub.connected ? 'true' : 'false');
     endpointInput.value = hub.endpoint;
     renderPresets();

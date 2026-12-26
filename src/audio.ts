@@ -246,8 +246,9 @@ export class ShogiBroadcastAudio {
     this.#request?.abort();
     this.#request = undefined;
     this.#cancelPause?.();
-    this.#finishUtterance?.();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    // Do not cancel the system queue between naturally completed utterances.
+    if (this.#finishUtterance) {
+      this.#finishUtterance();
       window.speechSynthesis.cancel();
     }
     if (this.#activeAudioSource) {
@@ -403,13 +404,13 @@ export class ShogiBroadcastAudio {
     lines: DialogueLine[],
     lang: Language = 'ja',
     onLineChange?: (index: number) => void,
-    canStartLine?: () => boolean,
+    canStartLine?: (index: number) => boolean,
   ): Promise<void> {
     this.stopSpeech();
     if (this.#muted || lines.length === 0) return;
 
     const sessionId = ++this.#speakingId;
-    const canSpeak = () => this.#speakingId === sessionId && (canStartLine?.() ?? true);
+    const canSpeak = (i: number) => this.#speakingId === sessionId && (canStartLine?.(i) ?? true);
     const localStudio = this.localStudio && lang === 'ja';
     const parts = lines.map((line, index) => ({
       line: lang === 'ja' && this.arrange ? this.arrange(line, lines[index - 1]) : line,
@@ -440,10 +441,10 @@ export class ShogiBroadcastAudio {
         };
         let pending = localStudio ? prepare(0) : undefined;
         for (let i = 0; i < parts.length; i++) {
-          if (!canSpeak()) return;
+          if (!canSpeak(i)) return;
           const { line, index } = parts[i];
           if (line.pauseMs) await this.#pause(line.pauseMs);
-          if (!canSpeak()) return;
+          if (!canSpeak(i)) return;
           const voiceId = line.role === 'listener' ? 'jf_alpha' : 'jm_kumo';
           try {
             let buf: AudioBuffer;
@@ -451,7 +452,7 @@ export class ShogiBroadcastAudio {
               const decoded = await pending;
               if (!decoded) throw new Error('音声を生成できませんでした');
               buf = decoded;
-              if (!canSpeak()) return;
+              if (!canSpeak(i)) return;
               // Limit speculative synthesis to the next line of the current dialogue.
               if (i + 1 < parts.length) pending = prepare(i + 1);
             } else {
@@ -464,7 +465,7 @@ export class ShogiBroadcastAudio {
               buf = ctx.createBuffer(1, samples.length, audioObj.sampling_rate || 24000);
               buf.getChannelData(0).set(samples);
             }
-            if (!canSpeak()) return;
+            if (!canSpeak(i)) return;
             onLineChange?.(index);
 
             await new Promise<void>((resolve) => {
@@ -480,7 +481,7 @@ export class ShogiBroadcastAudio {
               src.start();
             });
           } catch {
-            if (!canSpeak()) return;
+            if (!canSpeak(i)) return;
             start = i;
             controller.abort();
             this.useOsNeuralVoice();
@@ -499,7 +500,7 @@ export class ShogiBroadcastAudio {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
     await this.ready(lang);
-    if (!canSpeak()) return;
+    if (!canSpeak(start)) return;
 
     const { commentator, listener } = this.#pickOsVoices(lang);
     if (!commentator || !listener) {
@@ -509,10 +510,10 @@ export class ShogiBroadcastAudio {
     const sameVoice = commentator && listener && commentator.name === listener.name;
 
     for (let i = start; i < parts.length; i++) {
-      if (!canSpeak()) return;
+      if (!canSpeak(i)) return;
       const { line, index } = parts[i];
       if (line.pauseMs) await this.#pause(line.pauseMs);
-      if (!canSpeak()) return;
+      if (!canSpeak(i)) return;
       onLineChange?.(index);
       const rawText = line.speechText ?? line.text;
       const textToRead =

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { analyse } from '../src/analysis';
 import { describeGame } from '../src/broadcast';
 import { highlights } from '../src/highlights';
+import { briefCommentary, studioDialogue } from '../src/live-script';
 import { toSpokenShogiJapanese } from '../src/pronunciation';
 import { PRACTICE_GAMES } from '../src/samples';
 import { parseAndSanitizeGame } from '../src/sanitizer';
-import { briefCommentary, studioDialogue } from '../src/studio-dialogue';
+import { createStrategyTracker } from '../src/strategy';
 
 describe('創作棋譜の通し実況', () => {
   it('reads gold and mate in context', () => {
@@ -16,7 +17,7 @@ describe('創作棋譜の通し実況', () => {
   for (const [id, sample] of PRACTICE_GAMES.entries())
     it(sample.title, () => {
       const game = parseAndSanitizeGame(sample.record);
-      const frames = describeGame(game);
+      const frames = describeGame(game, createStrategyTracker());
       expect(frames.length).toBe([36, 77, 95, 145][id]);
       const scores = frames.map((f, i) => analyse(game.positions[i].sfen, f.usi));
       const roles = ['tv', 'study', 'hot', 'class'] as const;

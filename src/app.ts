@@ -1,5 +1,5 @@
 import { formatMove, Position } from 'tsshogi';
-import { describeGame } from './broadcast';
+import { createMoveDescriber, describeGame, judgement } from './broadcast';
 import {
   drawBroadcastBoardCanvas,
   extractTokenFromPng,
@@ -8,15 +8,16 @@ import {
 import { buildCardUrl, decodeCard, extractTokenFromUrl, sanitizePlainText } from './codec';
 import { PERSONAS } from './commentary';
 import { registerShogiCastElement, type ShogiCastElement } from './element';
+import { briefCommentary, studioDialogue } from './live-script';
 import { ModelHub } from './model-client';
 import { setupModels } from './model-settings';
 import { listLegalMoves, suggestAlternativeLine } from './moves';
-import { createPlay } from './play';
+import { toSpokenShogiJapanese } from './pronunciation';
 import { createReview } from './review';
 import { PRACTICE_GAMES, PUBLIC_DOMAIN_SAMPLES } from './samples';
-import { studioDialogue } from './studio-dialogue';
 import type { Language, NextMoveCard, PersonaId, SanitizedGameTimeline } from './types';
 import { exportTeaserVideoBlob } from './video-exporter';
+import { startWorker } from './worker-loader';
 
 registerShogiCastElement();
 
@@ -246,7 +247,11 @@ export function initStudioApp(): void {
     intlBtn.setAttribute('aria-pressed', player.intlPieces ? 'true' : 'false');
   });
 
-  const voices = window.storyStudio.setupVoices(player.audioEngine, review.pause, showToast, {
+  const pauseForSettings = () => {
+    if (play.isActive()) play.pause();
+    else review.pause();
+  };
+  const voices = window.storyStudio.setupVoices(player.audioEngine, pauseForSettings, showToast, {
     openModels: () => modelsUi.open(),
     onVoiceOverride: () => modelsUi.onExternalVoiceSelected(),
     sample: (role, tone) => {
@@ -261,13 +266,39 @@ export function initStudioApp(): void {
       );
     },
   });
-  const play = createPlay(player, modelHub, {
+  const play = window.storyStudio.createPlay(player, modelHub, {
+    createMoveDescriber: (sfen) =>
+      createMoveDescriber(sfen, window.storyStudio.createStrategyTracker()),
+    judgement,
+    studioDialogue,
+    briefCommentary,
+    toSpokenShogiJapanese,
+    startWorker,
     onReviewGame: openTimelineForReview,
     openModels: () => modelsUi.open(),
     notify: showToast,
   });
+  document.getElementById('review-continue')!.onclick = () => {
+    const line = review.lineAtBoard();
+    if (!line) return;
+    review.pause();
+    if (!play.fromRecord(line)) return;
+    setMode('play');
+    player.scrollIntoView({ block: 'start' });
+  };
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#play-drills button')) {
+    button.onclick = () => {
+      const sample = PRACTICE_GAMES[Number(button.dataset.game)];
+      const { positions } = window.storyStudio.parse(sample.record);
+      const line = positions
+        .slice(0, Number(button.dataset.ply))
+        .map((p) => p.nextActualMovesUsi[0]);
+      if (play.fromRecord(line, play.mode) && player.getBoundingClientRect().top < -10)
+        player.scrollIntoView({ block: 'start' });
+    };
+  }
   const modelsUi = setupModels(modelHub, player.audioEngine, {
-    pause: review.pause,
+    pause: pauseForSettings,
     refreshVoices: voices.refresh,
     onReviewChange: () => {
       review.onModelsChanged();

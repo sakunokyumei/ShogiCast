@@ -219,6 +219,7 @@ try {
 
   const timed = await browser.newPage();
   timed.on('pageerror', (e) => errors.push(e.message));
+  await timed.clock.install();
   await timed.goto(appUrl);
   await timed.click('#tab-review');
   await timed.click('#load-sample-kif-btn');
@@ -231,6 +232,8 @@ try {
 
   await timed.evaluate(() => {
     window.spoken = [];
+    window.cancellations = 0;
+    window.speechSynthesis.cancel = () => window.cancellations++;
     window.speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'ja-JP', localService: true }];
     window.SpeechSynthesisUtterance = class {
       constructor(text) {
@@ -239,7 +242,8 @@ try {
     };
     window.speechSynthesis.speak = (utter) => {
       window.spoken.push(utter.text);
-      setTimeout(() => utter.onend?.(), window.spoken.length === 1 ? 3100 : 25);
+      if (window.spoken.length === 1) window.finishMove = () => utter.onend();
+      else setTimeout(() => utter.onend?.(), 25);
     };
   });
   await timed.check('#review-voice');
@@ -251,10 +255,16 @@ try {
   assert.equal(await timed.innerText('#review-caption-status'), '短縮中 · 指し手のみ');
   assert.equal(await timed.locator('#review-caption p').count(), 1);
   assert.doesNotMatch(await timed.innerText('#review-caption'), /横歩/);
+  await timed.clock.runFor(3100);
+  assert.equal(await timed.inputValue('#review-seek'), '15');
+  assert.equal(await timed.innerText('#review-clock'), '読み上げ後に着手');
+  assert.equal(await timed.evaluate(() => window.cancellations), 0);
+  await timed.evaluate(() => window.finishMove());
   await timed
     .locator('#review-caption')
-    .getByText(/おっと、指しました。16手目/)
+    .getByText(/16手目/)
     .waitFor();
+  assert.doesNotMatch(await timed.innerText('#review-caption'), /おっと、指しました/);
   assert.equal(await timed.innerText('#review-move-time'), '消費時間 2秒');
   await timed.click('#review-play');
   assert.equal(await timed.inputValue('#review-seek'), '16');
@@ -286,6 +296,20 @@ try {
   await timed.clock.runFor(100);
   assert.equal(await timed.inputValue('#review-seek'), '2');
   assert.equal(await timed.innerText('#review-move-time'), '消費時間 0秒');
+  // Even a recorded zero-second reply allows a complete move announcement.
+  await timed.click('#review-start');
+  await timed.evaluate(() => {
+    window.spoken = [];
+    window.cancellations = 0;
+  });
+  await timed.check('#review-voice');
+  await timed.click('#review-play');
+  await timed.clock.runFor(4000);
+  assert.equal(await timed.inputValue('#review-seek'), '1');
+  assert.match(await timed.evaluate(() => window.spoken[0]), /1手目/);
+  assert.equal(await timed.evaluate(() => window.cancellations), 0);
+  await timed.evaluate(() => window.finishMove());
+  assert.equal(await timed.inputValue('#review-seek'), '2');
   await timed.setViewportSize({ width: 360, height: 780 });
   assert.ok(await timed.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
