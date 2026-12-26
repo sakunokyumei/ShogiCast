@@ -46,6 +46,8 @@ describe('局面に基づく解説図と実況', () => {
     expect(total).toBe(353);
   });
   it('唯一の合駒と唯一の玉移動を区別する', () => {
+    expect(lines(59)).toContain('王手です。受けは一つです！');
+    expect(lines(59).match(/３一角/g)).toHaveLength(1);
     expect(lines(59)).toContain('☖３一角と間に入れる一手です');
     expect(games[2][58].guide).toMatchObject({
       arrows: [['2a', '4a']],

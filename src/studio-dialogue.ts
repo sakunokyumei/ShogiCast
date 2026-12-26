@@ -158,9 +158,11 @@ export function briefCommentary(
       : frame.mate
         ? ''
         : frame.check
-          ? frame.responses === 1
-            ? '王手。' + (guide?.response ?? '受けは一つです。')
-            : '王手です。'
+          ? guide?.label === '両王手'
+            ? '両王手です。' + (guide.response ?? '')
+            : frame.responses === 1
+              ? '王手。' + (guide?.response ?? '受けは一つです。')
+              : '王手です。'
           : frame.defense
             ? frame.capture
               ? frame.capture + 'を取って王手を外します。'
@@ -343,7 +345,7 @@ export function studioDialogue(
                 : 'これで三度続けて王手です！'
               : 'また王手です！'
             : 'ここで王手です！';
-      const special = /開き王手|同時に王手|王手飛車/.test(frame.explanation);
+      const special = /開き王手|両王手|王手飛車/.test(frame.explanation);
       const body =
         guide?.response && !special
           ? (frame.responses === 1 ? '' : '応じ方は' + frame.responses + '通り。') +
@@ -548,11 +550,7 @@ export function studioDialogue(
     switch (frame.feature) {
       case 'sidePawn':
         return [
-          host(
-            intro +
-              '横歩を取り' +
-              (frame.target ? '、' + frame.target + 'にも当てました。' : 'ました。'),
-          ),
+          host(intro + '横歩取りです。' + (frame.target ? frame.target + 'にも当てました。' : '')),
           pro('ふふっ。歩を一枚取ったあとが問題です。飛車の帰り道はありますか？', 'laugh', 160),
         ];
       case 'mirror':

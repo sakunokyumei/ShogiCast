@@ -117,8 +117,8 @@ export function openingTracker(initialSfen: string) {
     else if (
       !opening &&
       exchangedRookPawns.size === 2 &&
-      has(pos, Color.BLACK, 3, 3, P.PAWN) &&
-      has(pos, Color.WHITE, 3, 3, P.PAWN)
+      has(pos, Color.BLACK, 7, 7, P.PAWN) &&
+      has(pos, Color.WHITE, 7, 7, P.PAWN)
     )
       opening = '相掛かり';
     bishopCapture =
@@ -145,12 +145,12 @@ export function silverPlan(pos: Position, move: Move, bishopExchange: boolean) {
   if (bishopExchange && f === '3g' && t === '4f' && has(pos, color, 3, 6, P.PAWN))
     return [
       '早繰り銀',
-      '銀は４筋へ出ましたが、どこを攻めるんですか？',
+      '銀はどこを攻めるんですか？',
       '早繰り銀の形です。銀が斜め前にも利くので、' +
         (color === Color.BLACK ? '３' : '７') +
         '筋の歩を突いていく手があります。',
     ];
-  if (bishopExchange && t === '5f' && has(pos, color, 5, 7, P.PAWN))
+  if (bishopExchange && f === '4g' && t === '5f' && has(pos, color, 5, 7, P.PAWN))
     return [
       '腰掛け銀',
       '銀が真ん中に出ましたね。',

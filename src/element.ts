@@ -972,6 +972,8 @@ export class ShogiCastElement extends BaseHTMLElement {
   #renderKomadai(color: Color, isInteractive: boolean, lang: Language): HTMLElement {
     const bar = document.createElement('div');
     bar.className = 'komadai';
+    bar.part.add('hand');
+    if (color === this.#pos.color) bar.part.add('turn');
 
     const label = document.createElement('span');
     label.className = 'komadai-label';
@@ -1034,10 +1036,10 @@ export class ShogiCastElement extends BaseHTMLElement {
   /** Toggle an analysis overlay without interrupting a spoken line. */
   showGuide(guide?: BoardGuide) {
     const grid = this.#shadow.querySelector('.board-grid');
-    if (!grid || !this.#review || this.#playInteractive) return;
+    if (!grid || !this.#review) return;
     this.#guide = guide;
     grid.querySelector('.guide-arrows')?.remove();
-    if (!guide) return;
+    if (!guide || this.#selectedFrom) return;
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.classList.add('guide-arrows');
@@ -1215,6 +1217,7 @@ export class ShogiCastElement extends BaseHTMLElement {
 
     const grid = document.createElement('div');
     grid.className = 'board-grid';
+    grid.part.add('grid');
     grid.setAttribute('role', 'group');
     grid.setAttribute(
       'aria-label',
@@ -1272,6 +1275,7 @@ export class ShogiCastElement extends BaseHTMLElement {
           cell.setAttribute('data-has-piece', 'true');
           const koma = document.createElement('div');
           koma.className = 'koma';
+          koma.part.add('piece');
           if (PROMOTED_TYPES.has(piece.type)) {
             koma.setAttribute('data-promoted', 'true');
           }

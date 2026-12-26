@@ -27,6 +27,7 @@ try {
   // Hold each utterance until explicitly released, even after the AI has replied.
   await page.evaluate(() => {
     window.calls = [];
+    window.cancellations = 0;
     window.SpeechSynthesisUtterance = class {
       constructor(text) {
         this.text = text;
@@ -34,9 +35,11 @@ try {
     };
     speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'ja-JP', localService: true }];
     speechSynthesis.speak = (utterance) => window.calls.push(utterance);
-    speechSynthesis.cancel = () => {};
+    speechSynthesis.cancel = () => window.cancellations++;
   });
   await page.selectOption('#play-commentary', 'audio');
+  assert.equal(await page.inputValue('#play-pace'), 'sync');
+  await page.selectOption('#play-pace', 'free');
   await page.selectOption('#play-level', 'entry');
   const playOpening = async () => {
     await page.click('.sq[aria-label="7七"]');
@@ -76,7 +79,65 @@ try {
   await playOpening();
   await page.click('#play-undo');
   assert.equal(await page.evaluate(() => window.calls.at(-1).onend), null);
+  const holdReply = async () => {
+    await page.click('.sq[aria-label="7七"]');
+    await page.click('.sq[aria-label="7六"][data-legal]');
+    await page.locator('#play-status').filter({ hasText: '実況待ち' }).waitFor();
+    assert.equal(await page.locator('.play-move-item').count(), 1);
+    assert.match(await page.innerText('#play-speaking'), /1手目/);
+    assert.ok(await page.isVisible('#play-now'));
+  };
+  const lastCall = () => page.evaluate(() => window.calls.at(-1).text);
+  await page.evaluate(() => {
+    window.calls = [];
+    window.cancellations = 0;
+  });
+  await page.selectOption('#play-pace', 'sync');
+  await holdReply();
+  assert.match(await lastCall(), /^先手、/);
+  assert.ok((await nextAnnouncement('後手、')) > 0);
+  assert.equal(await page.locator('.play-move-item').count(), 2);
+  // Immediately respond. The CPU announcement is preserved, but its stale
+  // explanation must not get in front of the next move.
+  await page.click('.sq[aria-label="2七"]');
+  await page.click('.sq[aria-label="2六"][data-legal]');
+  await page.locator('#play-status').filter({ hasText: '実況待ち' }).waitFor();
+  assert.match(await page.innerText('#play-speaking'), /2手目.*あと1手/);
+  assert.match(await finishLine(), /^先手、/);
+  await page.click('#play-now');
+  await page.locator('.play-move-item').nth(3).waitFor();
+  assert.match(await finishLine(), /^後手、/);
+  assert.equal(await page.evaluate(() => window.cancellations), 0);
+  await page.click('#play-undo');
+  await page.click('#play-undo');
+  await holdReply();
+  await page.click('#play-undo');
+  assert.equal(await page.evaluate(() => window.calls.at(-1).onend), null);
+  assert.equal(await page.locator('.play-move-item').count(), 0);
+  await page.selectOption('#play-pace', 'rapid');
+  await holdReply();
+  assert.match(await page.innerText('#play-caption'), /角道/);
+  assert.match(await finishLine(), /^後手、/);
+  await page.evaluate(() => window.calls.at(-1).onend());
+  await page.locator('#play-skip').waitFor({ state: 'hidden' });
+  await page.click('#play-undo');
+  await holdReply();
+  await page.click('#play-skip');
+  await page.locator('.play-move-item').nth(1).waitFor();
+  assert.match(await lastCall(), /^後手、/);
+  await page.click('#play-undo');
+  await holdReply();
+  await page.evaluate(() => window.calls.at(-1).onerror({}));
+  await page.locator('.play-move-item').nth(1).waitFor();
+  await page.click('#play-undo');
+  await holdReply();
   await page.selectOption('#play-commentary', 'captions');
+  await page.locator('.play-move-item').nth(1).waitFor();
+  assert.ok(await page.isHidden('#play-pace'));
+  await page.click('#play-undo');
+  console.log(
+    'PASS synchronized and rapid AI replies, catch-up, forced play, skip, undo and voice errors',
+  );
   await page.selectOption('#play-level', 'hard');
   await page.selectOption('#play-time', '30000');
   await page.click('.sq[aria-label="7七"]');

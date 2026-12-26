@@ -220,7 +220,7 @@ export function setupVoices(
     const ai = audio.tier === 'natural';
     const localModel = audio.tier === 'local-model';
     natural.hidden = !studio || ai;
-    el('settings').textContent = localModel
+    el('settings-label').textContent = localModel
       ? '実況の声 · ローカル'
       : ai
         ? '実況の声 · Supertonic 3'

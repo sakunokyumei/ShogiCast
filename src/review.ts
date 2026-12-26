@@ -11,6 +11,7 @@ import {
 import type { DeepResult } from './deep-search';
 import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
+import { briefCommentary, studioDialogue, type Tone } from './live-script';
 import { type ModelHub, remoteAnalyze, remoteCommentary, remoteDeepSearch } from './model-client';
 import { isHirate } from './opening';
 import { toSpokenShogiJapanese } from './pronunciation';
@@ -21,7 +22,6 @@ import {
   quietOpening,
   speechWindow,
 } from './review-timing';
-import { briefCommentary, studioDialogue, type Tone } from './studio-dialogue';
 import { bridgeScenes, transcript } from './transcript';
 import type { DialogueLine, PersonaId, SanitizedGameTimeline } from './types';
 import { startWorker } from './worker-loader';
@@ -106,6 +106,7 @@ export function createReview(
   let pausedRemaining: number | undefined;
   let hasRecordedTimes = false;
   let variation = 0;
+  let previewLine: string[] = [];
   let actualVariation = false;
   let deepWorker: Worker | undefined;
   let analyseAbort: AbortController | undefined;
@@ -446,6 +447,7 @@ export function createReview(
     }
     stop();
     beforeMove = true;
+    el('continue').hidden = !isHirate(game.initialSfen);
     const before = game.positions[n - 1];
     player.showReviewPosition(before.sfen, before.lastMoveUsi, flip.checked);
     showDiagram();
@@ -556,7 +558,11 @@ export function createReview(
     const fact = a && a.loss >= 300 ? replyConsequence(f, a)?.text : undefined;
     const rationale =
       a && (a.loss >= 300 || isSuboptimalComparison(a)) ? bestMoveRationale(f, a)?.text : undefined;
-    const positionFacts = [f.explanation, f.story?.[1], fact, rationale, f.end].filter(
+    const point =
+      !strict.checked && f.insight && !judgement(a)
+        ? '内蔵解説の見立て　' + f.insight.detail
+        : f.story?.[1];
+    const positionFacts = [f.explanation, point, fact, rationale, f.end].filter(
       (text): text is string => !!text,
     );
     const verifiedOnly = strict.checked;
@@ -656,7 +662,7 @@ export function createReview(
       '　' +
       (judgement(a) || (f.check ? '王手' : '')) +
       ' ' +
-      f.explanation +
+      ((!judgement(a) && f.insight?.short) || f.explanation) +
       f.end;
   }
 
@@ -852,7 +858,6 @@ export function createReview(
     const nextExists = next <= frames.length;
     const timing = broadcastTiming(
       game!.positions[next]?.lastMoveElapsedMs,
-      frame?.responses === 1,
       quiet,
       readingTime(lines),
       Number(speed.value),
@@ -865,9 +870,9 @@ export function createReview(
       void fetchCommentary(next, prefetchAbort.signal);
     }
     if (voice.checked && n) audio.playKomaSnap(!quiet && important(n - 1));
-    const advance = (interrupted = false) => {
+    const advance = () => {
       if (id !== epoch) return;
-      if (nextExists) show(next, true, false, undefined, { interrupted });
+      if (nextExists) show(next, true);
       else stop();
     };
     const voiceAvailable = voice.checked && audio.hasVoice('ja');
@@ -896,12 +901,11 @@ export function createReview(
       : lines;
     if (call && n > 1 && audio.omitPly?.())
       voiceLines[0].speechText = voiceLines[0].speechText?.replace(/^\d+手目、/, '');
-    const spoken = !quiet && voiceAvailable && windowMode !== 'silent';
+    const spoken = !quiet && voiceAvailable && remaining !== 0;
     if (short && spoken) {
       renderLines(voiceLines);
       setCaptionStatus(windowMode === 'move' ? '短縮中 · 指し手のみ' : '短縮中 · 要点実況');
-    } else if (!spoken && voiceAvailable && n)
-      setCaptionStatus(quiet ? '序盤のため駒音のみ' : '記録時間が短いため駒音のみ');
+    } else if (quiet && voiceAvailable && n) setCaptionStatus('序盤のため駒音のみ');
     let arrived = false;
     let done = false;
 
@@ -914,7 +918,14 @@ export function createReview(
         const left = deadline - performance.now();
         // Long records can exceed the native setTimeout range.
         if (left > 0) timer = window.setTimeout(waitForMove, Math.min(left, 2147483647));
-        else advance(!done && audio.speakingNow);
+        else if (spoken && !done && (audio.speakingNow || windowMode === 'move')) {
+          // The clock closes the window for new lines. Let the current line
+          // finish, including a short move call still being synthesized.
+          arrived = true;
+          clearInterval(clockUpdate);
+          replayClock.textContent = '読み上げ後に着手';
+          timer = window.setTimeout(() => failed(id), speechTimeout(voiceLines));
+        } else advance();
       };
       update();
       clockUpdate = window.setInterval(update, 250);
@@ -927,7 +938,7 @@ export function createReview(
       }, delay);
     }
     if (!spoken) {
-      if (windowMode !== 'silent') followCaptions(delay);
+      followCaptions(delay);
       if (!quiet && voice.checked && !voiceAvailable)
         el('theme').textContent += '　端末の日本語音声がないため字幕で表示します。';
       return;
@@ -936,7 +947,7 @@ export function createReview(
       if (id !== epoch) return;
       done = true;
       markSpeaking(-1);
-      learn(voiceLines, started);
+      if (!timing.recorded || !arrived || voiceLines.length === 1) learn(voiceLines, started);
       if (arrived) advance();
     };
     void audio
@@ -956,25 +967,22 @@ export function createReview(
           )
             audio.prepareNext(cachedOrBuiltinDialogue(next)[0]);
         },
-        () => recordedDeadline === undefined || performance.now() < recordedDeadline,
+        (i) =>
+          (i === 0 && windowMode === 'move') ||
+          recordedDeadline === undefined ||
+          performance.now() < recordedDeadline,
       )
       .then(finished, () => failed(id));
   }
 
-  function show(
-    ply: number,
-    autoplay = false,
-    once = false,
-    reel?: number[],
-    transition?: { interrupted?: boolean; remaining?: number },
-  ) {
+  function show(ply: number, autoplay = false, once = false, reel?: number[], remaining?: number) {
     if (!game || panel.hidden) return;
-    const interrupted = transition?.interrupted;
     if (!batch && (ply !== n || autoplay)) endDeep();
     variation = 0;
+    previewLine = [];
     el('compare').textContent = 'AIの手順を盤上で見る';
     el('actual').textContent = '本譜からの読み筋';
-    stop(!interrupted && autoplay && playing && !once && (ply === n + 1 || !!reel));
+    stop(autoplay && playing && !once && (ply === n + 1 || !!reel));
     programme = reel;
     const next = reel?.find((p) => p > ply) ?? ply + 1;
     if (reel) digest.textContent = '■ 見どころを停止';
@@ -987,6 +995,7 @@ export function createReview(
     moveTime.textContent = moveTimeLabel(entry.lastMoveElapsedMs);
     moveTime.hidden = !moveTime.textContent;
     beforeMove = false;
+    el('continue').hidden = !isHirate(game.initialSfen) || !!frames[n - 1]?.mate;
     player.showReviewPosition(
       entry.sfen,
       entry.lastMoveUsi,
@@ -1000,7 +1009,7 @@ export function createReview(
       ' / ' +
       frames.length +
       '手';
-    el('theme').textContent = frames[n - 1]?.theme || '';
+    el('theme').textContent = frames[n - 1]?.plans?.join('\n') ?? frames[n - 1]?.theme ?? '';
     el<HTMLButtonElement>('prev').disabled = n === 0;
     el<HTMLButtonElement>('next').disabled = n === frames.length;
     list.children[previous - 1]?.removeAttribute('aria-current');
@@ -1011,7 +1020,7 @@ export function createReview(
       ? row.offsetTop - list.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2
       : 0;
     const broadcast = autoplay && !once && !reel && pacing.value === 'broadcast';
-    const quiet = broadcast && (!n || (!interrupted && openingQuiet(n)));
+    const quiet = broadcast && (!n || openingQuiet(n));
     el('speed-label').textContent =
       pacing.value !== 'broadcast' ? '再生間隔' : '記録のない手の速さ';
     tone.disabled = pacing.value === 'brief';
@@ -1027,7 +1036,7 @@ export function createReview(
             : '消費時間の記録がないため、局面に応じた間で進みます。';
     if (pacing.value === 'broadcast')
       el('pacing-hint').textContent +=
-        ' 初手は読み上げ、静かな序盤は駒音のみ。記録時間を優先します。';
+        ' 静かな序盤は駒音のみ。音声では早指しの指し手も読み、台詞の終わりを待ちます。';
     let lines: DialogueLine[] = [];
     if (quiet) {
       setCaptionStatus();
@@ -1037,24 +1046,6 @@ export function createReview(
       showDiagram();
     } else {
       lines = caption();
-      if (
-        interrupted &&
-        frames[n - 2]?.responses !== 1 &&
-        lines.length &&
-        !frames[n - 1]?.check &&
-        !frames[n - 1]?.end
-      ) {
-        const text = 'おっと、指しました。';
-        const [first, ...rest] = lines;
-        lines = renderLines([
-          {
-            ...first,
-            text: text + first.text,
-            speechText: text + (first.speechText ?? first.text),
-          },
-          ...rest,
-        ]);
-      }
     }
     analysisText();
     if (!autoplay) {
@@ -1081,7 +1072,7 @@ export function createReview(
             )
           : rows;
       if (broadcast) {
-        playBroadcast(next, quiet, compact(lines), shownAt, transition?.remaining);
+        playBroadcast(next, quiet, compact(lines), shownAt, remaining);
         return;
       }
       const modelId = commentaryModelAt(n);
@@ -1194,12 +1185,14 @@ export function createReview(
     const pos = Position.newBySFEN(game.positions[n - 1].sfen)!;
     const line: string[] = [];
     variation++;
-    for (const usi of moves.slice(0, variation)) {
+    previewLine = moves.slice(0, variation);
+    for (const usi of previewLine) {
       const move = pos.createMoveByUSI(usi)!;
       line.push(formatMove(pos, move));
       pos.doMove(move);
     }
     diagram.hidden = true;
+    el('continue').hidden = !isHirate(game.initialSfen);
     player.showReviewPosition(pos.sfen, moves[variation - 1], flip.checked);
     el('caption').textContent =
       (actual ? '本譜からの読み筋' : 'AIの検討手順') + '（' + n + '手目から）　' + line.join(' → ');
@@ -1297,7 +1290,7 @@ export function createReview(
     if (voice.checked) player.removeAttribute('muted');
     const first =
       pacing.value === 'broadcast' && game?.positions[1]?.lastMoveElapsedMs !== undefined ? 0 : 1;
-    show(n === frames.length || n === 0 ? first : n, true, false, undefined, { remaining });
+    show(n === frames.length || n === 0 ? first : n, true, false, undefined, remaining);
   };
   el('start').onclick = () => show(0);
   el('end').onclick = () => show(frames.length);
@@ -1320,9 +1313,13 @@ export function createReview(
       if (voice.checked && playing) player.removeAttribute('muted');
       const continuePlaying = playing && !singlePlayback;
       const remaining = pacing.value === 'broadcast' ? currentRemaining() : undefined;
-      show(n, continuePlaying && (n > 0 || pacing.value === 'broadcast'), false, programme, {
+      show(
+        n,
+        continuePlaying && (n > 0 || pacing.value === 'broadcast'),
+        false,
+        programme,
         remaining,
-      });
+      );
       if (!continuePlaying && remaining !== undefined) {
         pausedRemaining = remaining;
         showClock(remaining, true);
@@ -1330,6 +1327,14 @@ export function createReview(
     };
   return {
     reset,
+    lineAtBoard() {
+      if (!game || panel.hidden || !isHirate(game.initialSfen)) return;
+      const count = n - (beforeMove || variation ? 1 : 0);
+      return frames
+        .slice(0, count)
+        .map((f) => f.usi)
+        .concat(previewLine);
+    },
     pause: stop,
     suspend,
     toCard: () => close(true),
@@ -1362,7 +1367,7 @@ export function createReview(
       if (!t.totalPlies) return;
       activeEngineId = engineKey();
       game = t;
-      frames = describeGame(t);
+      frames = describeGame(t, studio.createStrategyTracker());
       memory = studio?.remember(t);
       estimate();
       hasRecordedTimes = t.positions.some((entry) => entry.lastMoveElapsedMs !== undefined);

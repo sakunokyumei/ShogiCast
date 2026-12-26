@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-26
+
+**対局中の実況で、囲いの狙いや攻め筋、棋風を解説します。AIの応手は読み上げのペースに合わせられます。**
+
+単体版 `shogi-cast.html` をダウンロードして開くと、すぐに試せます。「四間飛車と美濃囲い」の創作棋譜では、5・13・15・18手目に戦法、囲いの候補と完成、直近の指し方を解説します。
+
+### Added
+
+- 対局と一局解説の内蔵実況で、囲いの候補と完成、戦法と攻め筋、先後別の直近の棋風を解説します。手順を戻した場合や試し指しにも対応します。
+- 対局中のヒント、最大5手の読み筋の盤上確認、実際に指した手との比較、解説図、過去の局面からの試し指しに対応しました。
+- 先後の強さを選べるAI観戦と4つの練習局面を追加しました。内蔵CPUの思考時間に「時間上限なし」を追加し、探索中に「今すぐ指す」で着手できます。
+- 対局をKIFで保存し、平手の棋譜や検討中の読み筋から対局を始められます。対局中の実況も一手ずつ聴き直せます。
+- 音声を使う対局で「実況に合わせる」「早指し・指し手のみ」「待たずに全文」を選べます。AIは実況中に考え、実況待ちの間も「今すぐ指す」で応手できます。
+
+### Changed
+
+- 盤面、駒台、対局設定、実況欄と棋譜の配置を更新しました。大盤解説で両王手の名称と受け方を伝えます。
+- 音声をオンにした場合の標準設定は「実況に合わせる」です。従来の応手タイミングを使うには「待たずに全文」を選んでください。初期設定の字幕のみの対局は従来どおりです。
+
+### Fixed
+
+- 入門と簡易評価でも、一手詰めを駒取りより優先します。
+- 相掛かりの判定で先後の角道の歩を確かめる位置を修正しました。角交換後に飛車を振る手も戦型に反映します。
+- 早指しで局面が進んでも再生中の台詞を最後まで流します。中継テンポでは、静かな序盤を除き、消費時間が0秒でも指し手を読み上げます。
+
 ## [1.7.0] - 2026-12-26
 
 **対局中の実況を最後まで聞けるようにし、CPUの強さと思考時間を個別に設定できるようにしました。**
@@ -220,6 +245,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
 - Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
 
+[Unreleased]: https://github.com/sakunokyumei/ShogiCast/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.5.0...v1.6.0
 [1.0.2]: https://github.com/sakunokyumei/ShogiCast/compare/v1.0.1...v1.0.2

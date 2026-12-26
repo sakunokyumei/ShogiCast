@@ -43,6 +43,7 @@ scripts/natural/package.json
 scripts/natural/server.mjs
 scripts/natural/setup.mjs
 scripts/package-test.mjs
+scripts/play-browser-test.mjs
 scripts/regression-test.mjs
 scripts/release-files.txt
 scripts/release.py
@@ -62,6 +63,7 @@ src/commentary.ts
 src/deep-search.ts
 src/element.ts
 src/highlights.ts
+src/live-script.ts
 src/index.ts
 src/model-client.ts
 src/model-protocol.ts
@@ -69,7 +71,9 @@ src/model-settings.ts
 src/moves.ts
 src/opening.ts
 src/play-cpu.ts
+src/play-hints.ts
 src/play-state.ts
+src/play-tools.ts
 src/play.ts
 src/pronunciation.ts
 src/review-timing.ts
@@ -80,6 +84,7 @@ src/samples.ts
 src/sanitizer.ts
 src/search-board.ts
 src/story.ts
+src/strategy.ts
 src/studio-dialogue.ts
 src/studio-media.ts
 src/studio.ts
@@ -100,6 +105,7 @@ tests/pronunciation.test.ts
 tests/regression.test.ts
 tests/review.test.ts
 tests/story.test.ts
+tests/strategy.test.ts
 tests/studio-dialogue.test.ts
 tests/transcript.test.ts
 tsconfig.build.json

@@ -5,8 +5,10 @@ import type { ShogiCastElement } from './element';
 import { highlights } from './highlights';
 import { type ModelHub, postJson, remoteAnalyze, remoteDeepSearch } from './model-client';
 import { listLegalMoves } from './moves';
+import { createPlay } from './play';
 import { parseAndSanitizeGame as parse } from './sanitizer';
 import { callback, profile, remember } from './story';
+import { createStrategyTracker } from './strategy';
 import { drawScene, movie, paper, report, sceneSteps } from './studio-media';
 import type { DialogueLine, SanitizedGameTimeline as Game } from './types';
 import { setupVoices } from './voice-settings';
@@ -666,7 +668,18 @@ function open({ game, frames, scores, hub, memory, ply, show, tv, resume }: Sess
   switchTo(resume ? 1 : 0);
   dialog.showModal();
 }
-const studio = { analyse, setupVoices, parse, init, remember, callback, verified, open };
+const studio = {
+  analyse,
+  setupVoices,
+  parse,
+  init,
+  remember,
+  callback,
+  verified,
+  open,
+  createPlay,
+  createStrategyTracker,
+};
 declare global {
   interface Window {
     storyStudio: typeof studio;

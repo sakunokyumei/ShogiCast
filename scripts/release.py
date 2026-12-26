@@ -23,29 +23,47 @@ def main():
     if not names or len(set(names)) != len(names):
         raise ValueError("Empty or duplicate archive entries")
     paths = {}
+    excluded = {".onnx", ".safetensors", ".wav", ".mp3", ".kif", ".kifu", ".ki2",
+                ".csa", ".jkf", ".pem", ".key", ".pfx", ".p12"}
     for name in sorted(names):
         path = ROOT / name
         if ("\\" in name or path.resolve() != path or not path.is_relative_to(ROOT)
                 or path.relative_to(ROOT).as_posix() != name or not path.is_file()
+                or path.suffix.lower() in excluded
                 or any(p in (".git", ".studio", "node_modules", "test-results") or
-                       p.startswith(".env") for p in Path(name).parts)):
+                       p.startswith(".env") for p in path.relative_to(ROOT).parts)):
             raise ValueError(f"Invalid release input: {name}")
         paths[name] = path
+    # Check the notices in both the single-file download and the Pages distribution.
+    html = paths["shogi-cast.html"].read_text(encoding="utf-8")
+    page = paths["docs/index.html"].read_text(encoding="utf-8")
+    licenses = {
+        "LICENSE.txt": paths["LICENSE"],
+        "tsshogi-LICENSE.txt": ROOT / "node_modules/tsshogi/LICENSE",
+    }
+    for filename, source in licenses.items():
+        notice = paths["docs/" + filename].read_text(encoding="utf-8").strip()
+        if (not notice or notice != source.read_text(encoding="utf-8").strip()
+                or notice not in html or f'href="./{filename}"' not in page):
+            raise ValueError(f"Missing or mismatched license notice: {filename}")
     for folder, pattern in (("src", "*.ts"), ("tests", "*.ts"), ("scripts", "*.mjs")):
         for path in (ROOT / folder).rglob(pattern):
             if "node_modules" not in path.parts and path.relative_to(ROOT).as_posix() not in paths:
                 raise ValueError(f"Review new source before adding to manifest: {path}")
-    if (ROOT / "docs/app.min.js").read_text(encoding="utf-8").replace("</script", "<\\/script") not in HTML.read_text(encoding="utf-8"):
-        raise ValueError("Rebuild standalone HTML before packaging")
+    for name in ["docs/app.min.js", "docs/studio.min.js"]:
+        if paths[name].read_text(encoding="utf-8").replace("</script", "<\\/script") not in html:
+            raise ValueError(f"Rebuild standalone HTML before packaging: {name}")
     temp = ARCHIVE.with_suffix(".zip.tmp")
     with ZipFile(temp, "w") as archive:
         for name, path in paths.items():
             entry = ZipInfo(name, (2026, 1, 1, 0, 0, 0))
             entry.create_system = 3
             entry.external_attr = (0o100755 if name == "scripts/cli.mjs" else 0o100644) << 16
-            data = path.read_bytes()
+            # All entries in this source distribution are text. Match .gitattributes
+            # even when files in a Windows working tree have mixed line endings.
+            data = path.read_bytes().replace(b"\r\n", b"\n")
             if name.endswith(".cmd"):
-                data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                data = data.replace(b"\n", b"\r\n")
             archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
     with ZipFile(temp) as archive:
         if archive.testzip() or set(archive.namelist()) != set(names):

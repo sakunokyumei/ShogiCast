@@ -27,6 +27,18 @@ function systemVoice(speak: (utterance: SpeechSynthesisUtterance) => void) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('system speech error compatibility', () => {
+  it('ends a stale dialogue between lines without cancelling the system voice', async () => {
+    const spoken: string[] = [];
+    const audio = systemVoice((u) => {
+      spoken.push(u.text);
+      u.onend?.({} as SpeechSynthesisEvent);
+    });
+    await audio.speakDialogue(lines, 'ja', undefined, (i) => i === 0);
+    await audio.speakDialogue([lines[0]]);
+    audio.stopSpeech();
+    expect(spoken).toEqual([lines[0].text, lines[0].text]);
+    expect(window.speechSynthesis.cancel).not.toHaveBeenCalled();
+  });
   it('continues after an error event by default, including the final line notification', async () => {
     const spoken: string[] = [];
     const audio = systemVoice((u) => {
@@ -60,6 +72,7 @@ describe('system speech error compatibility', () => {
       audio.speakDialogue(lines, 'ja', (index) => indexes.push(index)),
     ).resolves.toBeUndefined();
     expect(indexes).toEqual([0]);
+    expect(window.speechSynthesis.cancel).toHaveBeenCalledTimes(1);
     expect(audio.speakingNow).toBe(false);
   });
   it('propagates synchronous engine exceptions as before', async () => {
