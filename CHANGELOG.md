@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-30
+
+### ShogiCast-Runner との接続
+- 棋譜を開いたまま Runner を起動できます。初回の通信に失敗しても、接続画面を開いている間は再試行します。
+- 接続後はタブに戻ったときと表示中の約15秒ごとにモデル一覧を確認します。Runner の再起動後は同じ接続先に復帰し、手動で切断すると自動再接続が止まります。
+- 「Runner · 接続中」から設定画面を開けます。モデル一覧が変わらないときは再生や解析を中断しません。
+- [ShogiCast-Runner v0.5.0](https://github.com/sakunokyumei/ShogiCast-Runner/releases/tag/v0.5.0) と合わせてご利用ください。
+
 ## [1.8.0] - 2026-12-26
 
 **対局中の実況で、囲いの狙いや攻め筋、棋風を解説します。AIの応手は読み上げのペースに合わせられます。**
@@ -245,7 +253,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RFP / NMP での被詰み見落とし防止（`Math.abs(beta) < MATE_THRESHOLD`）、静止探索 Delta Pruning の詰みガード（`alpha < MATE_THRESHOLD`）、Futility 枝刈り後の fail-soft PVS 再探索漏れ・置換表汚染防止、擬似合法手バッファ上限の 600 → 768 拡張を実施。
 - Linux（Node 22）の `npm ci` 整合のため `esbuild` を `^0.28.2` へ更新し、手動 `workflow_dispatch` 実行時も GitHub Pages デプロイが動作するよう修正。
 
-[Unreleased]: https://github.com/sakunokyumei/ShogiCast/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/sakunokyumei/ShogiCast/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/sakunokyumei/ShogiCast/compare/v1.5.0...v1.6.0

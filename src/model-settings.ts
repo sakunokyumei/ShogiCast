@@ -24,6 +24,12 @@ export function setupModels(
   const presetsBox = el('presets');
   const connectBtn = el<HTMLButtonElement>('connect');
   const disconnectBtn = el<HTMLButtonElement>('disconnect');
+  const runnerLink = el<HTMLAnchorElement>('runner');
+  let monitoring = hub.shouldAutoConnect();
+  let pending = 0;
+  let error = '';
+  let failures = 0;
+  let retryInput = '';
   const selectorsBox = el('selectors');
   const engineSel = el<HTMLSelectElement>('engine');
   const commentarySel = el<HTMLSelectElement>('commentary');
@@ -112,11 +118,22 @@ export function setupModels(
   }
 
   function render() {
-    el('settings-label').textContent = hub.connected ? 'ローカルモデル · 接続中' : 'ローカルモデル';
+    const waiting = monitoring && !hub.connected;
+    const runner = hub.serverInfo?.name === 'ShogiCast-Runner Hub';
+    el('settings-label').textContent = hub.connected
+      ? (runner ? 'Runner' : 'ローカルモデル') + ' · 接続中'
+      : waiting
+        ? 'ローカルモデル · 再接続待ち'
+        : 'ローカルモデル';
+    el('guide').hidden = hub.connected;
+    runnerLink.hidden = !runner;
+    if (runner) runnerLink.href = hub.endpoint;
+    connectBtn.textContent = hub.connected ? '接続 / 更新' : '接続';
+    disconnectBtn.textContent = waiting ? '自動再接続を停止' : '切断';
     openBtn.setAttribute('aria-pressed', hub.connected ? 'true' : 'false');
-    endpointInput.value = hub.endpoint;
+    if (!dialog.open && !error) endpointInput.value = hub.endpoint;
     renderPresets();
-    disconnectBtn.hidden = !hub.connected;
+    disconnectBtn.hidden = !hub.connected && !waiting;
     selectorsBox.hidden = !hub.connected;
     ttsPreviewBtn.hidden = !hub.activeTts;
     const engines = hub.modelsFor('engine');
@@ -159,7 +176,12 @@ export function setupModels(
     }
     reviewOpenBtn.textContent = hub.connected ? '接続設定' : 'ローカルモデル接続';
 
-    if (hub.connected) {
+    if (waiting) {
+      statusEl.textContent =
+        '内蔵AIで動作中。' + hub.endpoint + ' への再接続を待っています。' + error;
+    } else if (error) {
+      statusEl.textContent = error + (hub.connected ? ' 現在の接続は維持しています。' : '');
+    } else if (hub.connected) {
       const serverName = hub.serverInfo?.name || hub.endpoint;
       statusEl.textContent = `接続済み: ${serverName}（思考 ${engines.length} / 解説 ${comms.length} / 音声 ${ttsList.length}）`;
     } else {
@@ -175,31 +197,58 @@ export function setupModels(
       return 'ローカルモデルサーバーに接続できませんでした。サーバー起動後に Chrome / Edge でローカルネットワークアクセスを許可してください（Firefox / Safari ではローカル起動版をご利用ください）。';
     }
     if (location.protocol === 'file:') {
-      return '単体HTMLから接続できませんでした。ModelServer.cmd（または npm run model:server -- --allow-null-origin）を起動して再試行してください。';
+      return '単体HTMLから接続できませんでした。Runner の設定画面から「ShogiCast を開いて対局・解説する」を押してください。';
     }
-    return 'ローカルモデルサーバーに接続できませんでした。ModelServer.cmd または npm run model:server を起動して再試行してください。';
+    return 'Runner の StartModel.cmd または ModelServer.cmd が起動しているか、接続先が正しいかを確認してください。';
   }
 
   async function connect(rawUrl = endpointInput.value, silent = false) {
-    connectBtn.disabled = true;
-    statusEl.textContent = 'ローカルモデルサーバーに接続中…';
+    const attempt = ++pending;
+    const previous = hub.models;
+    const active = [hub.activeEngine, hub.activeCommentary, hub.activeTts];
+    if (!silent) {
+      retryInput = '';
+      connectBtn.disabled = true;
+      endpointInput.value = rawUrl;
+      statusEl.textContent = 'ローカルモデルサーバーに接続中…';
+    }
     try {
       await hub.connect(rawUrl, !silent);
-      syncTts();
+      if (attempt !== pending) return;
+      monitoring = true;
+      failures = 0;
+      if (silent && previous === hub.models) return;
+      error = '';
+      if (!silent) endpointInput.value = hub.endpoint;
+      const selectionChanged =
+        !silent ||
+        active[0] !== hub.activeEngine ||
+        active[1] !== hub.activeCommentary ||
+        active[2] !== hub.activeTts;
+      if (selectionChanged) syncTts();
       render();
-      hooks.onReviewChange();
+      if (selectionChanged) hooks.onReviewChange();
       if (!silent && !dialog.open) {
         const name = hub.serverInfo?.name || 'ローカルモデル';
         hooks.notify(`「${name}」に接続しました！このまま対局・解説できます。`);
       }
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      render();
+      if (attempt !== pending || (err instanceof DOMException && err.name === 'AbortError')) return;
+      if (silent && hub.connected) {
+        if (++failures < 2) return;
+        hub.disconnect(true);
+        syncTts();
+        hooks.onReviewChange();
+      }
       const msg = formatConnectError(err);
-      statusEl.textContent = msg;
+      if (!silent && dialog.open && !monitoring && err instanceof TypeError) {
+        retryInput = rawUrl;
+      }
+      error = retryInput ? msg + ' この画面を開いている間は自動で再試行します。' : msg;
+      render();
       if (!silent && !dialog.open) hooks.notify(msg);
     } finally {
-      connectBtn.disabled = false;
+      if (attempt === pending) connectBtn.disabled = false;
     }
   }
 
@@ -215,17 +264,50 @@ export function setupModels(
   dialog.onclick = (e) => {
     if (e.target === dialog) dialog.close();
   };
-  dialog.onclose = stopPreview;
+  dialog.onclose = () => {
+    if (retryInput) error = '';
+    retryInput = '';
+    stopPreview();
+  };
+  endpointInput.oninput = () => {
+    if (retryInput) {
+      error = '';
+      statusEl.textContent = '接続先を変更しました。「接続」を押してください。';
+    }
+    retryInput = '';
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
     void connect(endpointInput.value, false);
   };
   disconnectBtn.onclick = () => {
+    pending++;
+    connectBtn.disabled = false;
+    monitoring = false;
+    error = '';
     hub.disconnect();
     syncTts();
     render();
     hooks.onReviewChange();
   };
+
+  // Retry a failed first attempt only while the user is still in the dialog.
+  // Outside it, only revisit a previously connected endpoint.
+  let checking = false;
+  async function refresh() {
+    if (document.hidden || checking || connectBtn.disabled) return;
+    if (retryInput && dialog.open) return connect(retryInput, false);
+    if (!monitoring) return;
+    checking = true;
+    try {
+      await connect(hub.endpoint, true);
+    } finally {
+      checking = false;
+    }
+  }
+  window.setInterval(refresh, 15000);
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('focus', refresh);
 
   function selectEngine(value: string) {
     hub.select('engine', value);
@@ -281,5 +363,5 @@ export function setupModels(
   }
 
   render();
-  return { connect, render, open, onExternalVoiceSelected };
+  return { connect, refresh, render, open, onExternalVoiceSelected };
 }

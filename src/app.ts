@@ -847,9 +847,14 @@ export function initStudioApp(): void {
   const query = new URLSearchParams(location.search);
   const modelServerParam = query.get('model-server');
   if (modelServerParam) {
+    // A launch link is a one-time request. Reload must respect a later disconnect.
+    query.delete('model-server');
+    const url = new URL(location.href);
+    url.search = query.toString();
+    if (!localFile) history.replaceState(history.state, '', url);
     void modelsUi.connect(modelServerParam, false);
   } else if (modelHub.shouldAutoConnect()) {
-    void modelsUi.connect(modelHub.endpoint, true);
+    void modelsUi.refresh();
   }
   if (location.hostname === '127.0.0.1' && query.get('voicevox') === '1') {
     void voices.connect();

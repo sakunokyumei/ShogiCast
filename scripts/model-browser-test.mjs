@@ -109,6 +109,50 @@ const fullUrl = `http://127.0.0.1:${fullModelServer.address().port}`;
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
 
 try {
+  const linked = await browser.newPage();
+  linked.setDefaultTimeout(5000);
+  await linked.clock.install();
+  let online = true;
+  let reads = 0;
+  await linked.route(fullUrl + '/v1/models', (route) => {
+    reads++;
+    return online ? route.continue() : route.abort();
+  });
+  await linked.goto(appUrl + '?keep=1&model-server=' + encodeURIComponent(fullUrl));
+  const connected = linked.locator('#model-settings[aria-pressed="true"]');
+  await connected.waitFor();
+  assert.equal(linked.url(), appUrl + '?keep=1');
+  await connected.click();
+  await linked.selectOption('#model-engine', 'ext-beta');
+  await linked.selectOption('#model-commentary', '');
+  online = false;
+  for (let i = 0; i < 2; i++) {
+    const failed = linked.waitForEvent('requestfailed', (r) => r.url() === fullUrl + '/v1/models');
+    await linked.clock.fastForward(15000);
+    await failed;
+    await linked.waitForTimeout(50);
+  }
+  await linked.getByText('自動再接続を停止', { exact: true }).waitFor();
+  online = true;
+  await linked.clock.fastForward(15000);
+  await connected.waitFor();
+  assert.equal(await linked.inputValue('#model-engine'), 'ext-beta');
+  assert.equal(await linked.inputValue('#model-commentary'), '');
+  await linked.click('#model-disconnect');
+  const beforeReload = reads;
+  await linked.reload();
+  await linked.clock.fastForward(30000);
+  assert.equal(reads, beforeReload);
+  online = false;
+  await linked.click('#model-settings');
+  await linked.fill('#model-endpoint', fullUrl);
+  await linked.click('#model-connect');
+  await linked.locator('#model-connect:enabled').waitFor();
+  online = true;
+  await linked.clock.fastForward(15000);
+  await connected.waitFor();
+  await linked.close();
+
   const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
   page.setDefaultTimeout(10000);
   const errors = [];

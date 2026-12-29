@@ -501,11 +501,22 @@ export class ModelHub {
 
   #connecting?: AbortController;
   async connect(endpoint = this.#endpoint, selectDefaults = false): Promise<ModelsResponse> {
-    const clean = validateLoopbackEndpoint(endpoint);
     this.#connecting?.abort();
+    const clean = validateLoopbackEndpoint(endpoint);
     const controller = (this.#connecting = new AbortController());
     const info = await fetchModels(clean, controller.signal);
     controller.signal.throwIfAborted();
+    // A background catalog check must not reset playback or rewrite preferences.
+    if (
+      this.#connected &&
+      clean === this.#endpoint &&
+      !selectDefaults &&
+      JSON.stringify([info.server, info.models]) ===
+        JSON.stringify([this.#serverInfo, this.#models])
+    )
+      return info;
+    const firstVisit = !this.#connected && !this.shouldAutoConnect();
+    const useDefaults = selectDefaults && (firstVisit || clean !== this.#endpoint);
     this.#endpoint = clean;
     this.#rememberEndpoint(clean);
     this.#connected = true;
@@ -517,7 +528,7 @@ export class ModelHub {
       if (cur !== undefined && !list.some((m) => m.id === cur)) {
         delete this.#selected[cap];
       }
-      if (selectDefaults && this.#selected[cap] === undefined && cap !== 'tts' && list[0]) {
+      if (useDefaults && this.#selected[cap] === undefined && cap !== 'tts' && list[0]) {
         this.#selected[cap] = list[0].id;
       }
     }
@@ -526,13 +537,12 @@ export class ModelHub {
     return info;
   }
 
-  disconnect() {
+  disconnect(retry = false) {
     this.#connecting?.abort();
-    if (!this.#connected) return;
     this.#connected = false;
     this.#serverInfo = undefined;
     this.#models = [];
-    this.#persist(false);
+    this.#persist(retry);
     this.#notify();
   }
 
